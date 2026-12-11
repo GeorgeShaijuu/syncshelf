@@ -267,8 +267,18 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     if (reqUserUid) {
       const now = FieldValue.serverTimestamp();
 
-      // 1. If user is an editor on an edit-enabled share link, register/update them as scoped collaborator
-      if (effectivePermission === "editor" && reqUserUid !== workspaceData.ownerUid) {
+      const isInvitedUser = Boolean(
+        reqUserEmail &&
+          Array.isArray(shareData.invitedRecipients) &&
+          shareData.invitedRecipients.some(
+            (r: any) =>
+              typeof r?.email === "string" &&
+              r.email.toLowerCase().trim() === reqUserEmail!.toLowerCase().trim()
+          )
+      );
+
+      // 1. Record/update scoped collaborator if they have edit rights OR were explicitly invited
+      if ((effectivePermission === "editor" || isInvitedUser) && reqUserUid !== workspaceData.ownerUid) {
         const collabRef = adminDb
           .collection("workspaces")
           .doc(workspaceId)
@@ -279,12 +289,16 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
           if (!snap.exists) {
             return collabRef.set({
               uid: reqUserUid,
+              email: reqUserEmail ? reqUserEmail.toLowerCase().trim() : null,
               displayName: reqUserDisplayName || "Collaborator",
               avatarUrl: reqUserAvatarUrl || null,
               shareId,
-              role: "editor",
-              source:
-                shareData.accessMode === "public" ? "public_link_edit" : "authenticated_link",
+              role: effectivePermission,
+              source: isInvitedUser
+                ? "invited"
+                : shareData.accessMode === "public"
+                ? "public_link_edit"
+                : "authenticated_link",
               scope: shareData.scope || "board",
               status: "active",
               joinedAt: now,
@@ -292,8 +306,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             });
           } else {
             return collabRef.update({
+              role: effectivePermission,
               lastActivityAt: now,
               status: "active",
+              ...(reqUserEmail ? { email: reqUserEmail.toLowerCase().trim() } : {}),
               ...(reqUserDisplayName ? { displayName: reqUserDisplayName } : {}),
               ...(reqUserAvatarUrl ? { avatarUrl: reqUserAvatarUrl } : {}),
             });

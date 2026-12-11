@@ -25,12 +25,16 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     const authHeader = req.headers.get("authorization");
     let reqUserUid: string | null = null;
     let reqUserEmail: string | null = null;
+    let reqUserDisplayName: string | null = null;
+    let reqUserAvatarUrl: string | null = null;
 
     if (authHeader) {
       const user = await verifyAuthToken(authHeader);
       if (user) {
         reqUserUid = user.uid;
         reqUserEmail = user.email || null;
+        reqUserDisplayName = user.displayName || user.email?.split("@")[0] || null;
+        reqUserAvatarUrl = user.decodedToken.picture || null;
       }
     }
 
@@ -89,8 +93,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     }
 
     const { title, content, language, tags, isPinned, calendarDate } = parseResult.data;
+    const editorName = reqUserDisplayName || "Shared Collaborator";
     const updates: Record<string, any> = {
       updatedAt: FieldValue.serverTimestamp(),
+      updatedByUid: reqUserUid || null,
+      updatedByDisplayName: editorName,
+      updatedByAvatarUrl: reqUserAvatarUrl || null,
     };
 
     if (title !== undefined) updates.title = title;
@@ -134,6 +142,10 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
           language: updatedData.language,
           calendarDate: updatedData.calendarDate,
           isPinned: updatedData.isPinned,
+          createdByDisplayName: updatedData.createdByDisplayName || undefined,
+          createdByAvatarUrl: updatedData.createdByAvatarUrl || undefined,
+          updatedByDisplayName: editorName,
+          updatedByAvatarUrl: reqUserAvatarUrl || undefined,
           createdAt: updatedData.createdAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         },
@@ -161,12 +173,16 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     const authHeader = req.headers.get("authorization");
     let reqUserUid: string | null = null;
     let reqUserEmail: string | null = null;
+    let reqUserDisplayName: string | null = null;
+    let reqUserAvatarUrl: string | null = null;
 
     if (authHeader) {
       const user = await verifyAuthToken(authHeader);
       if (user) {
         reqUserUid = user.uid;
         reqUserEmail = user.email || null;
+        reqUserDisplayName = user.displayName || user.email?.split("@")[0] || null;
+        reqUserAvatarUrl = user.decodedToken.picture || null;
       }
     }
 

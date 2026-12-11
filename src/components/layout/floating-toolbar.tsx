@@ -82,12 +82,6 @@ export function FloatingToolbar({
       isActive: pathname === "/members",
     },
     {
-      label: "Shared Links",
-      icon: Share2,
-      href: "/shared",
-      isActive: pathname === "/shared",
-    },
-    {
       label: "Settings",
       icon: Settings,
       href: "/settings",

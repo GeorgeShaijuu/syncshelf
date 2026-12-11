@@ -92,7 +92,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         }
       }, 15000);
 
-      // 2. Share document listener (for immediate revocation or expiration)
+      // 2. Share document listener (for immediate revocation, expiration, or live role/accessMode changes)
+      let lastSharePolicySignature = JSON.stringify({
+        accessMode: shareData.accessMode || "public",
+        allowPublicEditing: !!shareData.allowPublicEditing,
+        scope: shareData.scope || "board",
+        invitedRecipients: shareData.invitedRecipients || [],
+      });
+
       const unsubShare = shareRef.onSnapshot(
         (snap: any) => {
           if (!snap.exists) {
@@ -113,6 +120,17 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
               cleanup();
               return;
             }
+          }
+
+          const nextPolicySignature = JSON.stringify({
+            accessMode: currentData.accessMode || "public",
+            allowPublicEditing: !!currentData.allowPublicEditing,
+            scope: currentData.scope || "board",
+            invitedRecipients: currentData.invitedRecipients || [],
+          });
+          if (nextPolicySignature !== lastSharePolicySignature) {
+            lastSharePolicySignature = nextPolicySignature;
+            sendEvent("share:permissions_updated", { timestamp: Date.now() });
           }
         },
         (err: any) => {
@@ -167,6 +185,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
           presignedUrl,
           isPinned: !!item.isPinned,
           calendarDate: item.calendarDate || null,
+          createdByDisplayName: item.createdByDisplayName || undefined,
+          createdByAvatarUrl: item.createdByAvatarUrl || undefined,
+          updatedByDisplayName: item.updatedByDisplayName || undefined,
+          updatedByAvatarUrl: item.updatedByAvatarUrl || undefined,
           createdAt: toDateSafe(item.createdAt).toISOString(),
           updatedAt: item.updatedAt ? toDateSafe(item.updatedAt).toISOString() : undefined,
         };

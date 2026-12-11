@@ -14,11 +14,13 @@ import {
   Check,
   X,
   Compass,
+  Share2,
 } from "lucide-react";
 import { useWorkspace } from "@/features/workspaces/workspace-context";
 import { useBoard } from "@/features/clipboard/board/board-context";
 import { useMultiplayerPresence } from "@/features/presence/use-multiplayer-presence";
 import { CollaboratorAvatarStack } from "@/features/presence/collaborator-avatar-stack";
+import { CanvaShareModal } from "@/features/shares/canva-share-modal";
 import { cn } from "@/lib/utils";
 
 interface BoardTopNavProps {
@@ -46,6 +48,7 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
   } = useBoard();
 
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = React.useState(false);
+  const [shareModalOpen, setShareModalOpen] = React.useState(false);
   const [localSearch, setLocalSearch] = React.useState(searchQuery);
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const workspaceMenuRef = React.useRef<HTMLDivElement | null>(null);
@@ -311,7 +314,30 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
             </div>
           )}
         </div>
+
+        {/* Canva-Style Top-Right Share Button */}
+        {activeWorkspace && (
+          <button
+            type="button"
+            onClick={() => setShareModalOpen(true)}
+            title="Share workspace and manage access"
+            aria-label="Share workspace"
+            className="clay-btn-primary flex items-center gap-1.5 h-9 px-4 text-xs font-bold active:scale-95 transition-all cursor-pointer shrink-0"
+          >
+            <Share2 className="h-3.5 w-3.5 stroke-[2.2]" />
+            <span>Share</span>
+          </button>
+        )}
       </div>
+
+      {/* Unified Canva Share Modal */}
+      {activeWorkspace && (
+        <CanvaShareModal
+          isOpen={shareModalOpen}
+          workspace={activeWorkspace}
+          onClose={() => setShareModalOpen(false)}
+        />
+      )}
     </header>
   );
 }

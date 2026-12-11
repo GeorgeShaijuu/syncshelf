@@ -1,19 +1,21 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { useWorkspace } from "@/features/workspaces/workspace-context";
-import { SharesDashboardView } from "@/features/shares/shares-dashboard-view";
 
+/**
+ * Legacy /shared route cleared in favor of the Canva-style Share modal
+ * accessible directly from the top-right Share button.
+ */
 export default function SharedPage() {
-  const { activeWorkspace } = useWorkspace();
+  const router = useRouter();
+  const { activeWorkspace, loading } = useWorkspace();
 
-  if (!activeWorkspace) {
-    return null;
-  }
+  React.useEffect(() => {
+    if (loading) return;
+    router.replace(activeWorkspace ? "/board" : "/spaces");
+  }, [activeWorkspace, loading, router]);
 
-  return (
-    <div className="space-y-6">
-      <SharesDashboardView workspace={activeWorkspace} />
-    </div>
-  );
+  return null;
 }

@@ -24,7 +24,7 @@ import { CalendarSelectedPanel } from "./calendar-selected-panel";
 import { ClayTabs } from "@/components/ui/clay";
 import { EditItemModal } from "@/features/clipboard/edit-item-modal";
 import { DeleteItemDialog } from "@/features/clipboard/delete-item-dialog";
-import { CreateShareModal } from "@/features/shares/create-share-modal";
+import { CanvaShareModal } from "@/features/shares/canva-share-modal";
 import { formatLocalDateString, getItemCalendarDate } from "@/lib/validation/item";
 import { cn } from "@/lib/utils";
 
@@ -278,12 +278,10 @@ export function CalendarView({
       )}
 
       {shareItemIds && shareItemIds.length > 0 && (
-        <CreateShareModal
+        <CanvaShareModal
           isOpen={true}
-          workspaceId={workspace.id}
-          preselectedItemIds={shareItemIds}
+          workspace={workspace}
           onClose={() => setShareItemIds(null)}
-          onShareCreated={() => setShareItemIds(null)}
         />
       )}
     </div>

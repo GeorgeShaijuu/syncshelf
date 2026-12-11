@@ -86,6 +86,25 @@ export const updateShareSchema = z.object({
 
 export type UpdateShareInput = z.infer<typeof updateShareSchema>;
 
+export const updateCanonicalShareSchema = z.object({
+  scope: z.enum(["board", "calendar", "workspace"]).optional(),
+  accessMode: z.enum(["public", "specific_people"]).optional(),
+  allowPublicEditing: z.boolean().optional(),
+  defaultPermission: z.enum(["viewer", "editor"]).optional(),
+  addRecipient: shareRecipientSchema.optional(),
+  updateRecipient: shareRecipientSchema.optional(),
+  removeRecipientEmail: z.string().email().toLowerCase().trim().optional(),
+  updateMemberRole: z
+    .object({
+      uid: z.string().min(1),
+      role: z.enum(["viewer", "editor"]),
+    })
+    .optional(),
+  removeCollaboratorUid: z.string().min(1).optional(),
+});
+
+export type UpdateCanonicalShareInput = z.infer<typeof updateCanonicalShareSchema>;
+
 /**
  * Calculates expiration timestamp based on selected expiry duration.
  * Returns null if expiry is "never".
@@ -165,6 +184,8 @@ export interface StoredShareDocument {
   shareId: string;
   workspaceId: string;
   tokenHash: string;
+  encryptedToken?: string;
+  isCanonical?: boolean;
   scope: ShareScope;
   itemIds?: string[];
   accessMode?: ShareAccessMode;

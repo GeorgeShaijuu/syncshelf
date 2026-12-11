@@ -9,7 +9,7 @@ import { SelectionToolbar } from "./selection-toolbar";
 import { useBoard } from "./board-context";
 import { EditItemModal } from "@/features/clipboard/edit-item-modal";
 import { DeleteItemDialog } from "@/features/clipboard/delete-item-dialog";
-import { CreateShareModal } from "@/features/shares/create-share-modal";
+import { CanvaShareModal } from "@/features/shares/canva-share-modal";
 import { QuickCaptureModal } from "@/features/clipboard/quick-capture-modal";
 import { Workspace } from "@/features/workspaces/workspace-context";
 import { ClipboardItem, ClipboardItemType } from "@/lib/validation/item";
@@ -528,15 +528,10 @@ export function BoardCanvas({
       />
 
       {shareModalOpen && (
-        <CreateShareModal
+        <CanvaShareModal
           isOpen={shareModalOpen}
-          workspaceId={workspace.id}
-          preselectedItemIds={shareItemIds.length > 0 ? shareItemIds : Array.from(selectedItemIds)}
+          workspace={workspace}
           onClose={() => {
-            setShareModalOpen(false);
-            setShareItemIds([]);
-          }}
-          onShareCreated={() => {
             setShareModalOpen(false);
             setShareItemIds([]);
             clearSelection();

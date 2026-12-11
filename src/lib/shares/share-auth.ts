@@ -157,16 +157,27 @@ export async function verifyShareAccess({
     memberRole = await getWorkspaceMemberRole(adminDb, workspaceId, reqUserUid);
   }
 
-  // 7. Calculate base permission according to accessMode
+  // 7. Calculate base permission according to accessMode + per-person invitedRecipients
   const accessMode: ShareAccessMode = shareData.accessMode || "public";
   const defaultPermission: SharePermission = shareData.defaultPermission || "viewer";
   let effectivePermission: SharePermission = "viewer";
 
+  const normalizedReqEmail = (reqUserEmail || "").toLowerCase().trim();
+  const invitedRecipient = normalizedReqEmail
+    ? (shareData.invitedRecipients || []).find(
+        (r) => r.email.toLowerCase().trim() === normalizedReqEmail
+      )
+    : undefined;
+
   if (accessMode === "public") {
-    // Anyone with link can view.
-    // If allowPublicEditing is true and user is authenticated, they can edit.
-    if (reqUserUid && shareData.allowPublicEditing) {
-      effectivePermission = "editor";
+    // Anyone with link can view anonymously or signed-in.
+    // Anyone specified as "editor" in invitedRecipients OR anyone signed-in when allowPublicEditing is enabled can edit.
+    if (reqUserUid) {
+      if (invitedRecipient?.permission === "editor" || shareData.allowPublicEditing) {
+        effectivePermission = "editor";
+      } else {
+        effectivePermission = "viewer";
+      }
     } else {
       effectivePermission = "viewer";
     }
@@ -179,7 +190,7 @@ export async function verifyShareAccess({
         error: "Sign in required to access this shared link",
       };
     }
-    effectivePermission = defaultPermission;
+    effectivePermission = invitedRecipient?.permission || defaultPermission;
   } else if (accessMode === "specific_people") {
     if (!reqUserUid) {
       return {
@@ -190,25 +201,16 @@ export async function verifyShareAccess({
       };
     }
 
-    const normalizedReqEmail = (reqUserEmail || "").toLowerCase().trim();
-    const recipient = (shareData.invitedRecipients || []).find(
-      (r) => r.email.toLowerCase().trim() === normalizedReqEmail
-    );
-
-    if (!recipient) {
-      // Even if user is not on the invited list, check if they are the workspace owner
-      if (memberRole === "owner") {
-        effectivePermission = "editor";
-      } else {
-        return {
-          authorized: false,
-          status: 403,
-          error: "You do not have permission to access this shared link",
-        };
-      }
-    } else {
-      effectivePermission = recipient.permission;
+    if (!invitedRecipient && !memberRole) {
+      return {
+        authorized: false,
+        status: 403,
+        error: "You do not have permission to access this shared link",
+      };
     }
+
+    effectivePermission =
+      invitedRecipient?.permission || (memberRole === "editor" ? "editor" : "viewer");
   }
 
   // 8. Enforce Workspace Membership Precedence
@@ -223,6 +225,18 @@ export async function verifyShareAccess({
 
   // 9. Check requiredPermission
   if (requiredPermission === "editor" && effectivePermission !== "editor") {
+    const canAuthenticateToEdit =
+      !reqUserUid &&
+      (Boolean(shareData.allowPublicEditing) ||
+        (shareData.invitedRecipients || []).some((r) => r.permission === "editor"));
+    if (canAuthenticateToEdit) {
+      return {
+        authorized: false,
+        status: 401,
+        requiresAuth: true,
+        error: "Sign in required to edit this shared space",
+      };
+    }
     return {
       authorized: false,
       status: 403,

@@ -215,6 +215,9 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
         });
         if (res.ok) {
           const data = await res.json();
+          if (data.share) {
+            setShareMetadata(data.share);
+          }
           if (data.items) {
             const mapped = data.items.map((it: PublicClipboardItem) =>
               mapPublicToInternal(it, data.share.id)
@@ -222,6 +225,14 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
             setItems(mapped);
           }
           lastEventTimeRef.current = Date.now();
+        } else if (res.status === 401) {
+          const errData = await res.json().catch(() => ({}));
+          setErrorStatus("auth_required");
+          setErrorMessage(errData.error || "Sign in required to access this shared link.");
+        } else if (res.status === 403) {
+          const errData = await res.json().catch(() => ({}));
+          setErrorStatus("forbidden");
+          setErrorMessage(errData.error || "You no longer have access to this shared space.");
         } else if (res.status === 410) {
           const errData = await res.json().catch(() => ({}));
           setErrorStatus(errData.status === "expired" ? "expired" : "revoked");
@@ -310,6 +321,8 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
               setErrorStatus("expired");
               setErrorMessage("This share link has expired.");
               return;
+            } else if (event === "share:permissions_updated") {
+              catchUpShareItems();
             } else if (event === "sync:init") {
               if (Array.isArray(data.items)) {
                 setItems(

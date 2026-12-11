@@ -72,7 +72,7 @@ export function SelectionToolbar({
             className="flex items-center gap-1.5 h-8 px-3 rounded-xl border border-[#E7E0D2] bg-white text-xs font-medium text-[#151515] hover:bg-[#F3EFE8] active:scale-95 transition-all cursor-pointer shadow-2xs disabled:opacity-50"
           >
             <Share2 className="h-3.5 w-3.5 text-[#3B82F6]" />
-            <span>Create Share</span>
+            <span>Share</span>
           </button>
         )}
 

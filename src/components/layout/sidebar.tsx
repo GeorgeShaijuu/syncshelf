@@ -48,7 +48,6 @@ export function Sidebar({ className, onNavigate }: SidebarProps) {
     { id: "all", label: "My Board", icon: LayoutGrid, href: activeWorkspace ? "/board" : "/spaces" },
     { id: "calendar", label: "Calendar", icon: Calendar, href: "/calendar" },
     { id: "pinned", label: "Pinned", icon: Pin, href: "/pinned" },
-    { id: "shares", label: "Shared Links", icon: Share2, href: "/shared" },
     { id: "members", label: "Team", icon: Users, href: "/members" },
     { id: "settings", label: "Settings", icon: Settings, href: "/settings" },
   ];
