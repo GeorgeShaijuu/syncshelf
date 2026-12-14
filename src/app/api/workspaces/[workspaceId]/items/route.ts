@@ -12,6 +12,7 @@ import {
   listItemsQuerySchema,
   ClipboardItem,
 } from "@/lib/validation/item";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -237,6 +238,12 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     };
 
     await newDocRef.set(itemData);
+
+    await publishWorkspaceEvent(workspaceId, {
+      type: "item:created",
+      itemId: newDocRef.id,
+      actorUid: user.uid,
+    });
 
     const createdItem: ClipboardItem = {
       ...itemData,

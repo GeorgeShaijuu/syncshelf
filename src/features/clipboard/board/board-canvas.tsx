@@ -312,21 +312,25 @@ export function BoardCanvas({
   const handleBatchPinLane = async (laneItems: ClipboardItem[]) => {
     if (!canManage || laneItems.length === 0) return;
     const shouldPin = laneItems.some((i) => !i.isPinned);
+    const itemsToUpdate = laneItems.filter((item) => item.isPinned !== shouldPin);
+    if (itemsToUpdate.length === 0) return;
+
+    // Optimistic update immediately
+    itemsToUpdate.forEach((item) => onItemUpdated({ ...item, isPinned: shouldPin }));
+
     try {
       const headers = await getAuthHeaders();
-      for (const item of laneItems) {
-        if (item.isPinned !== shouldPin) {
-          await fetch(`/api/workspaces/${workspace.id}/items/${item.id}`, {
-            method: "PATCH",
-            headers: {
-              ...headers,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ isPinned: shouldPin }),
-          });
-          onItemUpdated({ ...item, isPinned: shouldPin });
-        }
-      }
+      await fetch(`/api/workspaces/${workspace.id}/items/batch`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: shouldPin ? "pin" : "unpin",
+          itemIds: itemsToUpdate.map((i) => i.id),
+        }),
+      });
     } catch (err) {
       console.error("Batch pin lane failed:", err);
     }
@@ -339,20 +343,22 @@ export function BoardCanvas({
     try {
       const headers = await getAuthHeaders();
       const targetIds = Array.from(selectedItemIds);
-      for (const id of targetIds) {
-        const item = items.find((i) => i.id === id);
-        if (item) {
-          await fetch(`/api/workspaces/${workspace.id}/items/${id}`, {
-            method: "PATCH",
-            headers: {
-              ...headers,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ isPinned: !item.isPinned }),
-          });
-          onItemUpdated({ ...item, isPinned: !item.isPinned });
-        }
-      }
+      const selectedItems = items.filter((i) => selectedItemIds.has(i.id));
+      const shouldPin = selectedItems.some((i) => !i.isPinned);
+
+      selectedItems.forEach((item) => onItemUpdated({ ...item, isPinned: shouldPin }));
+
+      await fetch(`/api/workspaces/${workspace.id}/items/batch`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: shouldPin ? "pin" : "unpin",
+          itemIds: targetIds,
+        }),
+      });
       clearSelection();
     } catch (err) {
       console.error("Batch pin failed:", err);
@@ -371,13 +377,20 @@ export function BoardCanvas({
     try {
       const headers = await getAuthHeaders();
       const targetIds = Array.from(selectedItemIds);
-      for (const id of targetIds) {
-        await fetch(`/api/workspaces/${workspace.id}/items/${id}`, {
-          method: "DELETE",
-          headers,
-        });
-        onItemDeleted(id);
-      }
+
+      targetIds.forEach((id) => onItemDeleted(id));
+
+      await fetch(`/api/workspaces/${workspace.id}/items/batch`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "delete",
+          itemIds: targetIds,
+        }),
+      });
       clearSelection();
     } catch (err) {
       console.error("Batch delete failed:", err);

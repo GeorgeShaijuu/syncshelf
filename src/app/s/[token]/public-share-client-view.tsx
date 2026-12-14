@@ -144,25 +144,6 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
           if (data.share.scope === "calendar") {
             setActiveTab("calendar");
           }
-
-          // If user is authenticated, register Recently Viewed in background
-          if (user) {
-            fetch("/api/user/recent-shares", {
-              method: "POST",
-              headers: {
-                ...authHeaders,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                shareId: data.share.id,
-                token,
-                workspaceName: data.share.workspaceName,
-                title: data.share.title,
-                scope: data.share.scope,
-                effectivePermission: data.share.effectivePermission,
-              }),
-            }).catch(() => {});
-          }
         } else {
           const errData = await res.json().catch(() => ({}));
           if (res.status === 401 || errData.requiresAuth) {
@@ -192,9 +173,10 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
     };
   }, [token, user, mapPublicToInternal]);
 
-  // 2. Real-Time Collaboration via Resilient SSE Stream with Auto-Reconnect & Visibility Recovery
+  // 2. Real-Time Collaboration via Visibility-Aware Push Stream (Zero background Fluid load)
+  const activeShareId = shareMetadata?.id || null;
   React.useEffect(() => {
-    if (!shareMetadata || errorStatus) return;
+    if (!activeShareId || errorStatus) return;
 
     let isSubscribed = true;
     let currentController: AbortController | null = null;
@@ -203,10 +185,54 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
     let retryCount = 0;
     const lastEventTimeRef = { current: Date.now() };
 
-    // Background catch-up fetch to instantly refresh items without full page reload
-    const catchUpShareItems = async () => {
+    const closeActiveStream = () => {
+      if (reconnectTimeout) {
+        clearTimeout(reconnectTimeout);
+        reconnectTimeout = null;
+      }
+      if (currentController) {
+        try {
+          currentController.abort();
+        } catch {}
+        currentController = null;
+      }
+    };
+
+    // Background catch-up check: checks lightweight Redis version first (0 Firestore item reads if unchanged)
+    const catchUpIfChanged = async () => {
       try {
         const authHeaders = await getAuthHeaders();
+        const checkRes = await fetch(
+          `/api/public/shares/${encodeURIComponent(token)}/events?since=${lastEventTimeRef.current}`,
+          {
+            headers: {
+              ...authHeaders,
+              Accept: "application/json",
+            },
+          }
+        );
+
+        if (checkRes.status === 401 || checkRes.status === 403 || checkRes.status === 410) {
+          const errData = await checkRes.json().catch(() => ({}));
+          if (checkRes.status === 401) {
+            setErrorStatus("auth_required");
+          } else if (checkRes.status === 403) {
+            setErrorStatus("forbidden");
+          } else {
+            setErrorStatus(errData.status === "expired" ? "expired" : "revoked");
+          }
+          setErrorMessage(errData.error || "Access to this share link changed.");
+          return;
+        }
+
+        if (checkRes.ok) {
+          const checkData = await checkRes.json();
+          if (!checkData.changed) {
+            lastEventTimeRef.current = Date.now();
+            return;
+          }
+        }
+
         const res = await fetch(`/api/public/shares/${encodeURIComponent(token)}`, {
           headers: {
             ...authHeaders,
@@ -245,12 +271,12 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
 
     async function connectStream() {
       if (!isSubscribed) return;
-
-      if (currentController) {
-        try {
-          currentController.abort();
-        } catch {}
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        // Never hold Vercel Fluid serverless stream open for hidden/background tabs
+        return;
       }
+
+      closeActiveStream();
 
       const controller = new AbortController();
       currentController = controller;
@@ -258,7 +284,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
       try {
         const authHeaders = await getAuthHeaders();
         const response = await fetch(
-          `/api/public/shares/${encodeURIComponent(token)}/stream`,
+          `/api/public/shares/${encodeURIComponent(token)}/stream?skipInit=1`,
           {
             headers: {
               ...authHeaders,
@@ -322,18 +348,20 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
               setErrorMessage("This share link has expired.");
               return;
             } else if (event === "share:permissions_updated") {
-              catchUpShareItems();
+              catchUpIfChanged();
+            } else if (event === "sync:ready") {
+              lastEventTimeRef.current = Date.now();
             } else if (event === "sync:init") {
               if (Array.isArray(data.items)) {
                 setItems(
                   data.items.map((it: PublicClipboardItem) =>
-                    mapPublicToInternal(it, shareMetadata?.id || "shared")
+                    mapPublicToInternal(it, activeShareId || "shared")
                   )
                 );
               }
             } else if (event === "item:created") {
               if (data.item) {
-                const newItem = mapPublicToInternal(data.item, shareMetadata?.id || "shared");
+                const newItem = mapPublicToInternal(data.item, activeShareId || "shared");
                 setItems((prev) => {
                   if (prev.some((it) => it.id === newItem.id)) {
                     return prev.map((it) => (it.id === newItem.id ? newItem : it));
@@ -343,7 +371,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
               }
             } else if (event === "item:updated") {
               if (data.item) {
-                const updated = mapPublicToInternal(data.item, shareMetadata?.id || "shared");
+                const updated = mapPublicToInternal(data.item, activeShareId || "shared");
                 setItems((prev) =>
                   prev.map((it) => (it.id === updated.id ? updated : it))
                 );
@@ -369,46 +397,47 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
 
     function scheduleReconnect() {
       if (!isSubscribed) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
 
-      const delay = Math.min(1000 * Math.pow(1.5, retryCount), 10000);
+      const delay = Math.min(1500 * Math.pow(1.6, retryCount), 15000);
       retryCount++;
       reconnectTimeout = setTimeout(() => {
-        if (isSubscribed) {
+        if (isSubscribed && document.visibilityState !== "hidden") {
           connectStream();
         }
       }, delay);
     }
 
-    // Initial stream connection
+    // Initial stream connection (only if tab is visible)
     connectStream();
 
-    // Watchdog timer: checks every 15s if stream stalled (>35s without event or heartbeat)
+    // Gentle watchdog: checks every 45s while visible if stream stalled (>65s without event/heartbeat)
     watchdogInterval = setInterval(() => {
-      if (!isSubscribed) return;
+      if (!isSubscribed || document.visibilityState === "hidden") return;
       const elapsed = Date.now() - lastEventTimeRef.current;
-      if (elapsed > 35000 && navigator.onLine) {
-        console.warn("[Shared Stream Watchdog] Stalled connection detected, reconnecting...");
-        catchUpShareItems();
+      if (elapsed > 65000 && navigator.onLine) {
+        catchUpIfChanged();
         connectStream();
       }
-    }, 15000);
+    }, 45000);
 
-    // Tab visibility recovery handler: when tab becomes visible, instantly catch up items and reconnect
+    // Pause Fluid Compute stream immediately on tab hide; check delta and resume on tab focus
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        const elapsed = Date.now() - lastEventTimeRef.current;
-        if (elapsed > 20000 || !navigator.onLine) {
-          catchUpShareItems();
-          connectStream();
-        }
+      if (document.visibilityState === "hidden") {
+        closeActiveStream();
+      } else if (document.visibilityState === "visible") {
+        catchUpIfChanged();
+        connectStream();
       }
     };
 
     // Online / Offline recovery
     const handleOnline = () => {
-      catchUpShareItems();
-      connectStream();
+      if (document.visibilityState === "visible") {
+        catchUpIfChanged();
+        connectStream();
+      }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -418,15 +447,10 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
       isSubscribed = false;
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", handleOnline);
-      if (reconnectTimeout) clearTimeout(reconnectTimeout);
       if (watchdogInterval) clearInterval(watchdogInterval);
-      if (currentController) {
-        try {
-          currentController.abort();
-        } catch {}
-      }
+      closeActiveStream();
     };
-  }, [shareMetadata, errorStatus, token, mapPublicToInternal]);
+  }, [activeShareId, errorStatus, token, mapPublicToInternal]);
 
   // Editor mutation handlers
   const canEdit = shareMetadata?.effectivePermission === "editor";

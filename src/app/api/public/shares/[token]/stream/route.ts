@@ -13,15 +13,17 @@ interface RouteParams {
 }
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * GET /api/public/shares/[token]/stream
  * Server-Sent Events (SSE) streaming endpoint for live collaborative workspace sharing.
- * Pushes item updates, additions, deletions, and instantaneous revocation events.
- * Preserves default-deny Firestore rules on client.
+ * Supports `?skipInit=1` when initial items were already loaded via GET /api/public/shares/[token]
+ * to avoid duplicate Firestore reads & R2 URL presigning.
  */
 export async function GET(req: NextRequest, { params }: RouteParams) {
   const { token } = await params;
+  const skipInit = req.nextUrl.searchParams.get("skipInit") === "1";
 
   // Verify auth token if provided
   const authHeader = req.headers.get("authorization");
@@ -82,7 +84,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         }
       };
 
-      // 1. Heartbeat timer every 15 seconds to prevent browser/proxy timeouts
+      // 1. Heartbeat timer every 25 seconds to prevent proxy timeouts with minimal overhead
       const heartbeatInterval = setInterval(() => {
         if (isClosed) return;
         try {
@@ -90,7 +92,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         } catch {
           clearInterval(heartbeatInterval);
         }
-      }, 15000);
+      }, 25000);
 
       // 2. Share document listener (for immediate revocation, expiration, or live role/accessMode changes)
       let lastSharePolicySignature = JSON.stringify({
@@ -202,6 +204,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
           if (isFirstSnapshot) {
             isFirstSnapshot = false;
+            if (skipInit) {
+              // Initial state was already fetched via GET /api/public/shares/[token]
+              sendEvent("sync:ready", { itemCount: snapshot.docs.length });
+              return;
+            }
             const initialItems: PublicClipboardItem[] = [];
 
             for (const doc of snapshot.docs) {

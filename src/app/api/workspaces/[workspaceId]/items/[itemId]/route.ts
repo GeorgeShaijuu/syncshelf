@@ -13,6 +13,7 @@ import {
 } from "@/lib/validation/item";
 import { hasR2Config } from "@/lib/env";
 import { deleteR2Object } from "@/lib/r2/signed-urls";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -120,6 +121,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
     await itemRef.update(updates);
 
+    await publishWorkspaceEvent(workspaceId, {
+      type: "item:updated",
+      itemId,
+      actorUid: user.uid,
+    });
+
     const updatedDoc = await itemRef.get();
     const updatedData = updatedDoc.data()!;
 
@@ -217,6 +224,12 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     }
 
     await itemRef.delete();
+
+    await publishWorkspaceEvent(workspaceId, {
+      type: "item:deleted",
+      itemId,
+      actorUid: user.uid,
+    });
 
     return NextResponse.json({
       success: true,

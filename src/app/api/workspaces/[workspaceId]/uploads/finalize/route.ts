@@ -8,6 +8,7 @@ import { hasR2Config } from "@/lib/env";
 import { verifyR2ObjectHead } from "@/lib/r2/signed-urls";
 import { verifyUploadIntentToken } from "@/lib/r2/intent-token";
 import { limitRequest } from "@/lib/redis/client";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -170,6 +171,12 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     };
 
     await itemRef.set(docData);
+
+    await publishWorkspaceEvent(workspaceId, {
+      type: "item:created",
+      itemId: intentPayload.itemId,
+      actorUid: user.uid,
+    });
 
     const item: ClipboardItem = {
       id: intentPayload.itemId,

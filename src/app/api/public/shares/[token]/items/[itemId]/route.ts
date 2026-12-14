@@ -5,6 +5,7 @@ import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { verifyShareAccess } from "@/lib/shares/share-auth";
 import { updateItemSchema } from "@/lib/validation/item";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -116,6 +117,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     }
 
     await itemRef.update(updates);
+
+    await publishWorkspaceEvent(workspaceId, {
+      type: "item:updated",
+      itemId,
+      actorUid: reqUserUid || undefined,
+    });
 
     const creatorId = reqUserUid || `shared_editor_${authResult.shareId.slice(0, 8)}`;
     await logAuditEvent(adminDb, {
@@ -231,6 +238,12 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     }
 
     await itemRef.delete();
+
+    await publishWorkspaceEvent(workspaceId, {
+      type: "item:deleted",
+      itemId,
+      actorUid: reqUserUid || undefined,
+    });
 
     const creatorId = reqUserUid || `shared_editor_${authResult.shareId.slice(0, 8)}`;
     await logAuditEvent(adminDb, {

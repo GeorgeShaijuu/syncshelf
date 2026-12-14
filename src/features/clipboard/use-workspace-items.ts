@@ -253,30 +253,24 @@ export function useWorkspaceItems({
     };
   }, [refresh]);
 
-  // Tab Visibility & Background Recovery Listener (Critical for catching up inactive tabs)
+  // Tab Visibility & Background Recovery Listener
+  // Direct Firestore onSnapshot remains open and catches up automatically with 0 Vercel API calls.
+  // Only fall back to an HTTP refresh if the direct Firestore listener experienced an error or disconnect.
   React.useEffect(() => {
     const handleVisibilityChange = async () => {
       if (document.visibilityState === "visible") {
-        const timeSinceServerSync = Date.now() - lastConfirmedServerSyncRef.current;
-
-        // If tab was inactive/hidden and > 20s elapsed, or in non-live state:
         if (
-          timeSinceServerSync > 20000 ||
           connectionState === "offline" ||
           connectionState === "reconnecting" ||
           connectionState === "error"
         ) {
           if (navigator.onLine && workspaceId) {
             try {
-              // Perform non-flickering silent refresh to catch up immediately without waiting
               await refresh({ silent: true });
             } catch (err) {
               console.warn("[SyncShelf Realtime] Tab focus recovery refresh notice:", err);
             }
-
-            if (connectionState === "error" || connectionState === "reconnecting") {
-              setReconnectEpoch((e) => e + 1);
-            }
+            setReconnectEpoch((e) => e + 1);
           }
         }
       }

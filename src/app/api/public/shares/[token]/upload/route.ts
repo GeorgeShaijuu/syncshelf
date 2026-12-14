@@ -9,6 +9,7 @@ import { createPresignedPutUrl, verifyR2ObjectHead } from "@/lib/r2/signed-urls"
 import { createUploadIntentToken, verifyUploadIntentToken } from "@/lib/r2/intent-token";
 import { isMimeTypeAllowed } from "@/lib/validation/item";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -177,6 +178,12 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         .collection("items");
 
       await itemsCollection.doc(verifiedIntent.itemId).set(itemData);
+
+      await publishWorkspaceEvent(workspaceId, {
+        type: "item:created",
+        itemId: verifiedIntent.itemId,
+        actorUid: creatorId,
+      });
 
       if (shareData.scope === "selected_items" || shareData.scope === "item") {
         await shareRef.update({

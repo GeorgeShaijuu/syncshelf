@@ -16,6 +16,7 @@ import {
 import { logAuditEvent } from "@/lib/audit/audit-logger";
 import { invalidateCache } from "@/lib/redis/client";
 import { getAppBaseUrl } from "@/lib/env";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -678,7 +679,19 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     }
 
     await shareDoc.ref.update(updates);
+    const effectiveAccessMode =
+      updates.accessMode ?? shareDoc.data.accessMode ?? "specific_people";
+    const effectiveHasSharedPeople =
+      effectiveAccessMode === "public" || recipients.length > 0;
+    wsRef
+      .update({ hasActiveShare: effectiveHasSharedPeople })
+      .catch(() => {});
     await invalidateCache(`share_ptr:${shareDoc.id}`);
+    await publishWorkspaceEvent(workspaceId, {
+      type: "share:updated",
+      shareId: shareDoc.id,
+      actorUid: user.uid,
+    });
 
     await logAuditEvent(adminDb, {
       workspaceId,
@@ -874,6 +887,12 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
 
     const created = await createCanonicalShareDoc(adminDb, workspaceId, user.uid, preservedOptions);
+
+    await publishWorkspaceEvent(workspaceId, {
+      type: "share:revoked",
+      shareId: existing?.id,
+      actorUid: user.uid,
+    });
 
     const currentUserInfo = {
       uid: user.uid,

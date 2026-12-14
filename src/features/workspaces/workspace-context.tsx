@@ -10,6 +10,7 @@ export interface Workspace {
   ownerUid: string;
   role: "owner" | "editor" | "viewer";
   memberCount: number;
+  hasActiveShare?: boolean;
   isOwner: boolean;
   createdAt?: string | null;
 }

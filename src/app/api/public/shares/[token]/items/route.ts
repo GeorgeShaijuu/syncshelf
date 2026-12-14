@@ -6,6 +6,7 @@ import { verifyShareAccess } from "@/lib/shares/share-auth";
 import { createItemSchema } from "@/lib/validation/item";
 import { detectContent } from "@/features/clipboard/capture";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -130,6 +131,12 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     };
 
     await newDocRef.set(itemData);
+
+    await publishWorkspaceEvent(workspaceId, {
+      type: "item:created",
+      itemId,
+      actorUid: creatorId,
+    });
 
     // Update collaborator lastActivityAt if authenticated
     if (reqUserUid) {

@@ -10,6 +10,7 @@ interface UseMultiplayerPresenceOptions {
   shareToken?: string | null;
   view?: "board" | "calendar";
   activeLane?: string | null;
+  enabled?: boolean;
 }
 
 export function useMultiplayerPresence({
@@ -17,9 +18,11 @@ export function useMultiplayerPresence({
   shareToken,
   view = "board",
   activeLane,
+  enabled = true,
 }: UseMultiplayerPresenceOptions) {
   const { user } = useAuth();
   const [collaborators, setCollaborators] = React.useState<CollaboratorPresence[]>([]);
+  const collaboratorCountRef = React.useRef(0);
 
   // Stable anonymous client ID for capability-link viewers without accounts
   const anonIdRef = React.useRef<string>("");
@@ -35,7 +38,7 @@ export function useMultiplayerPresence({
   }, []);
 
   const sendPing = React.useCallback(async () => {
-    if (!workspaceId && !shareToken) return;
+    if (!enabled || (!workspaceId && !shareToken)) return;
 
     try {
       const authHeaders = await getAuthHeaders();
@@ -60,34 +63,56 @@ export function useMultiplayerPresence({
         const data = await res.json();
         if (Array.isArray(data.collaborators)) {
           setCollaborators(data.collaborators);
+          const currentUid = user?.uid || anonIdRef.current;
+          collaboratorCountRef.current = data.collaborators.filter(
+            (c: CollaboratorPresence) => c.userId !== currentUid
+          ).length;
         }
       }
     } catch {
       // Quietly ignore heartbeat errors
     }
-  }, [workspaceId, shareToken, view, activeLane]);
+  }, [enabled, workspaceId, shareToken, view, activeLane, user?.uid]);
 
-  // Initial and periodic presence heartbeat (every 18 seconds)
+  // Adaptive presence heartbeat:
+  // - Only runs when enabled and tab is visible
+  // - 30s when collaborators are active, backs off to 90s when alone to minimize serverless load
   React.useEffect(() => {
-    if (!workspaceId && !shareToken) return;
+    if (!enabled || (!workspaceId && !shareToken)) {
+      setCollaborators([]);
+      return;
+    }
 
     let timer: NodeJS.Timeout | null = null;
     let isMounted = true;
+
+    const scheduleNext = () => {
+      if (!isMounted || document.visibilityState === "hidden") return;
+      const delayMs = collaboratorCountRef.current > 0 ? 30000 : 90000;
+      timer = setTimeout(runPing, delayMs);
+    };
 
     const runPing = async () => {
       if (document.visibilityState === "visible") {
         await sendPing();
       }
-      if (isMounted) {
-        timer = setTimeout(runPing, 18000);
-      }
+      scheduleNext();
     };
 
     runPing();
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        sendPing();
+      if (document.visibilityState === "hidden") {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      } else if (document.visibilityState === "visible") {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        runPing();
       }
     };
 
@@ -98,7 +123,7 @@ export function useMultiplayerPresence({
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [workspaceId, shareToken, sendPing]);
+  }, [enabled, workspaceId, shareToken, sendPing]);
 
   // Filter out self so the avatar stack showcases other active collaborators
   const otherCollaborators = React.useMemo(() => {

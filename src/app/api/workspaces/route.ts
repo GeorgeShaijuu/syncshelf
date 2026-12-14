@@ -220,6 +220,7 @@ export async function GET(req: NextRequest) {
           ownerUid: workspaceData?.ownerUid || membershipData.ownerUid,
           role,
           memberCount: workspaceData?.memberCount || 1,
+          hasActiveShare: Boolean(workspaceData?.hasActiveShare),
           isOwner: role === "owner",
           createdAt: workspaceData?.createdAt?.toDate?.()?.toISOString() || null,
         };

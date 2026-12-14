@@ -32,9 +32,13 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
   const pathname = usePathname();
   const { workspaces, activeWorkspace, selectWorkspace } = useWorkspace();
   const currentView: "board" | "calendar" = pathname === "/calendar" ? "calendar" : "board";
+  const isCollaborationView = pathname === "/board" || pathname === "/calendar";
   const { otherCollaborators } = useMultiplayerPresence({
     workspaceId: activeWorkspace?.id,
     view: currentView,
+    enabled:
+      isCollaborationView &&
+      Boolean(activeWorkspace?.hasActiveShare || (activeWorkspace?.memberCount ?? 1) > 1),
   });
 
   const {
