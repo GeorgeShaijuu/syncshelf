@@ -30,6 +30,7 @@ interface BoardCanvasProps {
   customDeleteUrl?: (item: ClipboardItem) => string;
   customCreateUrl?: string;
   customBatchUrl?: string;
+  hasLeftRail?: boolean;
 }
 
 export function BoardCanvas({
@@ -46,6 +47,7 @@ export function BoardCanvas({
   customDeleteUrl,
   customCreateUrl,
   customBatchUrl,
+  hasLeftRail = true,
 }: BoardCanvasProps) {
   const {
     searchQuery,
@@ -468,30 +470,41 @@ export function BoardCanvas({
   const isSelectMode = activeTool === "select";
 
   return (
-    <div className="relative flex-1 h-[calc(100vh-4.5rem)] w-full overflow-hidden select-none flex flex-col justify-between">
+    <div className="relative flex-1 min-h-0 h-full w-full overflow-hidden select-none flex flex-col justify-between">
       {/* Either Focus Mode (Expanded Lane + Minimised Panel) OR Normal Multi-Lane Board */}
       {maximisedLaneId && maximisedLane ? (
-        <div className="flex-1 w-full h-[calc(100vh-4.5rem)] pl-20 pr-6 pt-2 pb-3 flex items-start gap-4 overflow-hidden animate-in fade-in-50 duration-200">
+        <div
+          className={cn(
+            "flex-1 min-h-0 w-full h-full px-3 pt-1.5 flex flex-col lg:flex-row items-stretch gap-2.5 lg:gap-4 overflow-hidden animate-in fade-in-50 duration-200",
+            hasLeftRail
+              ? "pb-20 md:pb-3 md:pl-20 md:pr-6"
+              : "pb-3 md:px-6"
+          )}
+        >
           {/* Main Expanded Workspace */}
-          <FocusExpandedLane
-            lane={maximisedLane}
-            items={laneItemMap.get(maximisedLane.id) || []}
-            canManage={canManage}
-            onRestoreBoard={() => setMaximisedLaneId(null)}
-            onAddItem={() => handleAddItemToLane(maximisedLane.id)}
-            onPasteToLane={handlePasteToLane}
-            onPinToggle={onPinToggle}
-            onEdit={setEditingItem}
-            onDelete={setDeletingItem}
-            onShare={handleCardShare}
-          />
+          <div className="order-2 lg:order-1 flex-1 min-h-0 min-w-0 flex flex-col">
+            <FocusExpandedLane
+              lane={maximisedLane}
+              items={laneItemMap.get(maximisedLane.id) || []}
+              canManage={canManage}
+              onRestoreBoard={() => setMaximisedLaneId(null)}
+              onAddItem={() => handleAddItemToLane(maximisedLane.id)}
+              onPasteToLane={handlePasteToLane}
+              onPinToggle={onPinToggle}
+              onEdit={setEditingItem}
+              onDelete={setDeletingItem}
+              onShare={handleCardShare}
+            />
+          </div>
 
-          {/* Right-Side Minimised Lanes Panel */}
-          <FocusMinimisedPanel
-            currentLaneId={maximisedLaneId}
-            laneItemMap={laneItemMap}
-            onSelectLane={setMaximisedLaneId}
-          />
+          {/* Right-Side Minimised Lanes Panel (Top compact switcher on < lg, right sidebar on lg+) */}
+          <div className="order-1 lg:order-2 shrink-0 lg:h-full">
+            <FocusMinimisedPanel
+              currentLaneId={maximisedLaneId}
+              laneItemMap={laneItemMap}
+              onSelectLane={setMaximisedLaneId}
+            />
+          </div>
         </div>
       ) : (
         <>
@@ -506,7 +519,8 @@ export function BoardCanvas({
             onWheel={handleWheel}
             onClick={() => setActiveLaneId(null)}
             className={cn(
-              "board-canvas-bg flex-1 w-full overflow-x-auto overflow-y-hidden pl-20 pr-8 sm:pr-12 pt-3 pb-3 flex items-start gap-5 sm:gap-6 no-scrollbar",
+              "board-canvas-bg flex-1 min-h-0 w-full overflow-x-auto overflow-y-hidden px-3 pt-2 pb-2 sm:pt-3 sm:pb-3 flex items-start gap-4 sm:gap-5 md:gap-6 no-scrollbar",
+              hasLeftRail ? "md:pl-20 md:pr-12" : "md:px-6",
               activeTool === "hand"
                 ? isMouseDown
                   ? "cursor-grabbing"
@@ -547,19 +561,24 @@ export function BoardCanvas({
           </div>
 
           {/* Horizontal Scrollbar Slider at Bottom Center */}
-          <div className="h-6 w-full flex items-center justify-center pb-2 pointer-events-auto">
+          <div
+            className={cn(
+              "h-6 w-full flex items-center justify-center pb-1.5 pointer-events-auto shrink-0",
+              hasLeftRail ? "mb-16 md:mb-0" : "mb-1"
+            )}
+          >
             <div
               ref={sliderTrackRef}
               onMouseDown={handleSliderMouseDown}
-              className="relative h-2 w-80 rounded-full bg-[#E6E1D8] cursor-pointer overflow-hidden shadow-inner group"
+              className="relative h-2 w-48 sm:w-72 md:w-80 rounded-full bg-[#E6E1D8] cursor-pointer overflow-hidden shadow-inner group"
             >
               <div
                 className={cn(
-                  "absolute top-0 bottom-0 h-full w-28 rounded-full bg-[#C5BFB5] hover:bg-[#A8A298] transition-all duration-75 shadow-xs cursor-grab",
+                  "absolute top-0 bottom-0 h-full w-24 rounded-full bg-[#C5BFB5] hover:bg-[#A8A298] transition-all duration-75 shadow-xs cursor-grab",
                   isSliderDragging && "bg-[#9A9388] cursor-grabbing"
                 )}
                 style={{
-                  left: `calc(${scrollRatio * 100}% - ${scrollRatio * 7}rem)`,
+                  left: `calc(${scrollRatio * 100}% - ${scrollRatio * 6}rem)`,
                 }}
               />
             </div>

@@ -335,8 +335,8 @@ export function QuickCaptureModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4 animate-in fade-in-0">
-      <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-xl space-y-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in-0">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-xl space-y-4 scrollbar-thin">
         {/* Header */}
         <div className="flex items-center justify-between pb-2 border-b border-border/80">
           <div className="flex items-center gap-2.5">

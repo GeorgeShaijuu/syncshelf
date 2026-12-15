@@ -155,8 +155,8 @@ export function EditItemModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
-      <div className="relative w-full max-w-xl rounded-2xl border border-border bg-card p-6 shadow-2xl transition-all animate-in fade-in zoom-in-95">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-sm">
+      <div className="relative w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-2xl transition-all animate-in fade-in zoom-in-95 scrollbar-thin">
         <div className="flex items-center justify-between pb-4 border-b border-border">
           <div>
             <h2 className="text-lg font-semibold text-foreground">Edit Item</h2>

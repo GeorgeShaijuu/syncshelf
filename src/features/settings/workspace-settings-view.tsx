@@ -1,24 +1,18 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import {
   Settings,
   Shield,
-  Users,
   HardDrive,
   Copy,
   Check,
   Calendar,
   User,
-  Mail,
-  Lock,
-  ArrowRight,
   Loader2,
   AlertCircle,
   FileCheck,
   Sparkles,
-  ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +38,6 @@ interface WorkspaceDetailsResponse {
   isOwner: boolean;
   createdAt: string;
   updatedAt: string;
-  pendingInvitesCount?: number;
   storage: {
     isConfigured: boolean;
     provider: string;
@@ -335,131 +328,7 @@ export function WorkspaceSettingsView({ workspace }: WorkspaceSettingsViewProps)
         </div>
       </section>
 
-      {/* 2. Team Members & Roles Overview */}
-      <section className="rounded-xl border border-border bg-card/60 backdrop-blur-sm p-5 space-y-5">
-        <div className="flex items-center justify-between border-b border-border/70 pb-3">
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold text-foreground">Team & Roles</h2>
-          </div>
-          <Link
-            href="/members"
-            className="text-xs font-medium text-primary hover:text-primary/80 flex items-center gap-1"
-          >
-            <span>Open Members Page</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-lg bg-muted/20 border border-border/60">
-          <div>
-            <div className="text-sm font-semibold text-foreground">
-              {details?.memberCount || workspace.memberCount || 1} Active Workspace Member{((details?.memberCount || workspace.memberCount) !== 1) ? "s" : ""}
-            </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Access is partitioned strictly by workspace ID with zero cross-workspace data bleed.
-            </p>
-          </div>
-          <Link href="/members">
-            <Button size="sm" variant="outline" className="text-xs font-medium shrink-0">
-              Manage Members
-            </Button>
-          </Link>
-        </div>
-
-        {/* Roles & Permissions Reference */}
-        <div className="space-y-2">
-          <div className="text-xs font-medium text-muted-foreground">Permission Hierarchy</div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-lg border border-border/60 bg-card space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-foreground">Owner</span>
-                <Badge className="text-[10px] bg-primary/20 text-primary border-primary/30">Full Control</Badge>
-              </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Invite team members, assign Editor/Viewer roles, manage membership, revoke invitations, audit logs, and rename workspace. Cannot be demoted or removed.
-              </p>
-            </div>
-
-            <div className="p-3.5 rounded-lg border border-border/60 bg-card space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-foreground">Editor</span>
-                <Badge variant="outline" className="text-[10px]">Read & Write</Badge>
-              </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Create, edit, pin, upload files up to 25 MB, and delete clipboard items. Cannot invite members, change roles, or view administrative audit history.
-              </p>
-            </div>
-
-            <div className="p-3.5 rounded-lg border border-border/60 bg-card space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-foreground">Viewer</span>
-                <Badge variant="outline" className="text-[10px]">Read Only</Badge>
-              </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Read-only access to all clipboard items and files. Can view member list. Cannot create, edit, delete items, or upload files.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Invitations Overview */}
-      <section className="rounded-xl border border-border bg-card/60 backdrop-blur-sm p-5 space-y-5">
-        <div className="flex items-center justify-between border-b border-border/70 pb-3">
-          <div className="flex items-center gap-2">
-            <Mail className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold text-foreground">Invitations Policy</h2>
-          </div>
-          {isOwner && (
-            <Link
-              href="/members?tab=invites"
-              className="text-xs font-medium text-primary hover:text-primary/80 flex items-center gap-1"
-            >
-              <span>Manage Invites</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-4 rounded-lg bg-muted/20 border border-border/60 space-y-2">
-            <div className="text-xs font-semibold text-foreground flex items-center gap-2">
-              <Lock className="h-3.5 w-3.5 text-primary" /> Cryptographic Token Security
-            </div>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Every invitation link generates a 32-byte cryptographically secure random token (256 bits of entropy). Only the SHA-256 hash is persisted in Firestore; raw tokens are never saved or logged.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-lg bg-muted/20 border border-border/60 space-y-2">
-            <div className="text-xs font-semibold text-foreground flex items-center gap-2">
-              <Calendar className="h-3.5 w-3.5 text-primary" /> Expiration & Anti-Replay
-            </div>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Invitations expire after 1 to 30 days (default: 7 days). Invitations are single-use; once accepted, atomic Firestore transactions prevent replay attacks and duplicate memberships.
-            </p>
-          </div>
-        </div>
-
-        {isOwner && (
-          <div className="flex items-center justify-between p-3 rounded-lg border border-border/60 bg-muted/10 text-xs">
-            <span className="text-muted-foreground">
-              Pending Active Invitations:{" "}
-              <strong className="text-foreground font-mono">
-                {details?.pendingInvitesCount ?? 0}
-              </strong>
-            </span>
-            <Link href="/members?tab=invites">
-              <Button size="sm" variant="secondary" className="h-7 text-xs">
-                View & Revoke
-              </Button>
-            </Link>
-          </div>
-        )}
-      </section>
-
-      {/* 4. File Storage */}
+      {/* 2. File Storage */}
       <section className="rounded-xl border border-border bg-card/60 backdrop-blur-sm p-5 space-y-5">
         <div className="flex items-center justify-between border-b border-border/70 pb-3">
           <div className="flex items-center gap-2">

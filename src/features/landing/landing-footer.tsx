@@ -36,6 +36,17 @@ export function LandingFooter() {
           <a href="#about" className="hover:text-[#E95E48] transition-colors">
             About
           </a>
+          <Link href="/open-source" className="hover:text-[#E95E48] transition-colors">
+            Open Source
+          </Link>
+          <a
+            href="https://github.com/GeorgeShaijuu/syncshelf"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-[#E95E48] transition-colors"
+          >
+            GitHub
+          </a>
           <Link href="/login" className="hover:text-[#E95E48] transition-colors">
             Sign In
           </Link>

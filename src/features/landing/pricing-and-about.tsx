@@ -177,10 +177,26 @@ export function PricingAndAbout() {
             SyncShelf reimagines your clipboard as a shared, physical tabletop. Whether you&apos;re saving snippets of code, gathering visual inspirations, tracking client deliverables, or coordinating deadlines, SyncShelf keeps everything tactile, organized, and effortlessly in sync.
           </p>
 
-          <div className="pt-2 flex items-center justify-center gap-2 text-xs text-[#9C8B88]">
-            <span>Crafted with</span>
-            <Heart className="h-3.5 w-3.5 text-[#E95E48] fill-[#E95E48]" />
-            <span>for frictionless collaboration</span>
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-4 text-xs text-[#9C8B88]">
+            <div className="flex items-center gap-2">
+              <span>Crafted with</span>
+              <Heart className="h-3.5 w-3.5 text-[#E95E48] fill-[#E95E48]" />
+              <span>and open source under the MIT License</span>
+            </div>
+            <Link
+              href="/open-source"
+              className="font-semibold text-[#D46320] hover:underline"
+            >
+              Read our story &amp; docs
+            </Link>
+            <a
+              href="https://github.com/GeorgeShaijuu/syncshelf"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#2D1C1B] hover:text-[#E95E48] hover:underline"
+            >
+              GitHub Repository
+            </a>
           </div>
         </div>
       </section>

@@ -8,7 +8,6 @@ import {
   LayoutGrid,
   Pin,
   Share2,
-  Users,
   Settings,
   FileText,
   Code2,
@@ -24,6 +23,7 @@ import {
   Check,
   Compass,
   Calendar,
+  BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -47,8 +47,8 @@ export function Sidebar({ className, onNavigate }: SidebarProps) {
     { id: "spaces", label: "Spaces", icon: Compass, href: "/spaces" },
     { id: "all", label: "My Board", icon: LayoutGrid, href: activeWorkspace ? "/board" : "/spaces" },
     { id: "calendar", label: "Calendar", icon: Calendar, href: "/calendar" },
+    { id: "open-source", label: "Open Source", icon: BookOpen, href: "/open-source" },
     { id: "pinned", label: "Pinned", icon: Pin, href: "/pinned" },
-    { id: "members", label: "Team", icon: Users, href: "/members" },
     { id: "settings", label: "Settings", icon: Settings, href: "/settings" },
   ];
 
@@ -78,14 +78,14 @@ export function Sidebar({ className, onNavigate }: SidebarProps) {
     if (id === "calendar") {
       return pathname === "/calendar";
     }
+    if (id === "open-source") {
+      return pathname === "/open-source";
+    }
     if (id === "pinned") {
       return pathname === "/pinned";
     }
     if (id === "shares") {
       return pathname === "/shared" || pathname === "/shares";
-    }
-    if (id === "members") {
-      return pathname === "/members";
     }
     if (id === "settings") {
       return pathname === "/settings";

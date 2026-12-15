@@ -47,6 +47,12 @@ export function LandingHeader() {
           >
             About
           </a>
+          <Link
+            href="/open-source"
+            className="hover:text-[#E95E48] transition-colors cursor-pointer"
+          >
+            Open Source
+          </Link>
         </nav>
 
         {/* Right CTA Actions (Desktop) */}
@@ -108,6 +114,13 @@ export function LandingHeader() {
             >
               About
             </a>
+            <Link
+              href="/open-source"
+              onClick={() => setMobileMenuOpen(false)}
+              className="py-1.5 hover:text-[#E95E48] transition-colors"
+            >
+              Open Source
+            </Link>
           </nav>
           <div className="pt-2 flex flex-col gap-2.5">
             <Link href="/login" className="w-full">

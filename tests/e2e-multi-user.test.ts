@@ -3,9 +3,6 @@ import { NextRequest } from "next/server";
 import { POST as createWorkspaceHandler } from "@/app/api/workspaces/route";
 import { POST as createItemHandler, GET as listItemsHandler } from "@/app/api/workspaces/[workspaceId]/items/route";
 import { PATCH as updateItemHandler, DELETE as deleteItemHandler } from "@/app/api/workspaces/[workspaceId]/items/[itemId]/route";
-import { POST as createInviteHandler } from "@/app/api/workspaces/[workspaceId]/invites/route";
-import { GET as getInviteDetailsHandler } from "@/app/api/invites/details/route";
-import { POST as acceptInviteHandler } from "@/app/api/invites/accept/route";
 import { POST as createShareHandler } from "@/app/api/workspaces/[workspaceId]/shares/route";
 import { DELETE as revokeShareHandler } from "@/app/api/workspaces/[workspaceId]/shares/[shareId]/route";
 import { GET as resolvePublicShareHandler } from "@/app/api/public/shares/[token]/route";
@@ -260,57 +257,16 @@ describe("End-to-End Multi-User RBAC & Sharing Lifecycle", () => {
     expect(nonMemberRes.status).toBe(403);
 
     // -------------------------------------------------------------
-    // 4. Account A invites Account B as Editor and Account C as Viewer
+    // 4. Add Account B as Editor -> Editor can list and update clipboard items
     // -------------------------------------------------------------
-    activeUser = { uid: "user_owner_a", email: "owner@syncshelf.com" };
-
-    const inviteEditorReq = new NextRequest("http://localhost:3000/api/workspaces/user_owner_a/invites", {
-      method: "POST",
-      headers: { authorization: "Bearer valid_token_a", "content-type": "application/json" },
-      body: JSON.stringify({ role: "editor", email: "editor_b@syncshelf.com" }),
+    mockStore.set("workspaces/user_owner_a/members/user_editor_b", {
+      uid: "user_editor_b",
+      email: "editor_b@syncshelf.com",
+      role: "editor",
+      status: "active",
+      joinedAt: new Date(),
     });
-    const inviteEditorRes = await createInviteHandler(inviteEditorReq, {
-      params: Promise.resolve({ workspaceId: "user_owner_a" }),
-    });
-    expect(inviteEditorRes.status).toBe(201);
-    const { inviteUrl } = await inviteEditorRes.json();
-    const editorInviteToken = inviteUrl.split("/invite/")[1];
-
-    // -------------------------------------------------------------
-    // 5. Account B previews and accepts the invitation
-    // -------------------------------------------------------------
-    const previewReq = new NextRequest(`http://localhost:3000/api/invites/details?token=${editorInviteToken}`);
-    const previewRes = await getInviteDetailsHandler(previewReq);
-    expect(previewRes.status).toBe(200);
-    const previewData = await previewRes.json();
-    expect(previewData.valid).toBe(true);
-    expect(previewData.role).toBe("editor");
-
     activeUser = { uid: "user_editor_b", email: "editor_b@syncshelf.com" };
-    const acceptReq = new NextRequest("http://localhost:3000/api/invites/accept", {
-      method: "POST",
-      headers: { authorization: "Bearer valid_token_b", "content-type": "application/json" },
-      body: JSON.stringify({ token: editorInviteToken }),
-    });
-    const acceptRes = await acceptInviteHandler(acceptReq);
-    expect(acceptRes.status).toBe(200);
-
-    // -------------------------------------------------------------
-    // 6. Verify single-use invitation: Re-accepting fails with 400 (already accepted)
-    // -------------------------------------------------------------
-    const reAcceptReq = new NextRequest("http://localhost:3000/api/invites/accept", {
-      method: "POST",
-      headers: { authorization: "Bearer valid_token_b", "content-type": "application/json" },
-      body: JSON.stringify({ token: editorInviteToken }),
-    });
-    const reAcceptRes = await acceptInviteHandler(reAcceptReq);
-    expect(reAcceptRes.status).toBe(400);
-    const reAcceptData = await reAcceptRes.json();
-    expect(reAcceptData.error).toContain("already been accepted");
-
-    // -------------------------------------------------------------
-    // 7. Account B (now active Editor) can list and update clipboard items
-    // -------------------------------------------------------------
     const editorListReq = new NextRequest("http://localhost:3000/api/workspaces/user_owner_a/items", {
       headers: { authorization: "Bearer valid_token_b" },
     });

@@ -426,9 +426,9 @@ export function CalendarSelectedPanel({
   };
 
   return (
-    <aside className="clay-surface w-[300px] sm:w-[320px] lg:w-[350px] shrink-0 h-full p-4 sm:p-5 flex flex-col gap-3 overflow-hidden select-none animate-in fade-in-50 duration-200">
+    <aside className="clay-surface w-full lg:w-[320px] xl:w-[350px] shrink-0 lg:h-full p-4 sm:p-5 flex flex-col gap-3 lg:overflow-hidden select-none animate-in fade-in-50 duration-200">
       {/* 1. Header with dynamic date and Tangerine Paste button */}
-      <div className="flex items-start justify-between pb-3 border-b border-[#EDE5D9]/70 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EDE5D9]/70 shrink-0">
         <div>
           <h3 className="text-lg font-bold text-[#24211F] leading-tight">
             {heading}
@@ -480,7 +480,7 @@ export function CalendarSelectedPanel({
       </div>
 
       {/* 3. Vertically Scrollable List of Cards */}
-      <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5 scrollbar-thin select-text">
+      <div className="lg:flex-1 lg:overflow-y-auto space-y-2.5 pr-0.5 scrollbar-thin select-text">
         {loading ? (
           <>
             <ClipboardCardSkeleton className="h-[120px]" />

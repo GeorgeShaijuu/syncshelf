@@ -63,7 +63,7 @@ function AppShellInner({
   };
 
   return (
-    <div className="relative flex flex-col h-screen w-full overflow-hidden bg-[#FAF7F0] text-[#24211F]">
+    <div className="relative flex flex-col h-[100dvh] w-full overflow-hidden bg-[#FAF7F0] text-[#24211F]">
       {/* Organic Corner Abstract Artwork */}
       <OrganicBackgroundArtwork />
 
@@ -79,7 +79,7 @@ function AppShellInner({
       {/* 1. Horizontal Top Navigation Bar */}
       <BoardTopNav syncState={syncState} lastSyncedAt={lastSyncedAt} />
 
-      {/* 2. Floating Vertical Toolbar on Left */}
+      {/* 2. Floating Toolbar (Left rail on md+, Bottom dock on mobile) */}
       <FloatingToolbar
         onOpenCapture={onOpenQuickCapture}
         onTriggerUpload={handleTriggerUpload}
@@ -88,7 +88,7 @@ function AppShellInner({
       {/* 3. Main Workspace Area */}
       <main
         className={cn(
-          "relative z-10 flex-1 w-full",
+          "relative z-10 flex-1 min-h-0 w-full flex flex-col",
           isFullScreenView
             ? "overflow-hidden"
             : "overflow-y-auto overflow-x-hidden scrollbar-thin"
@@ -97,7 +97,7 @@ function AppShellInner({
         {isFullScreenView ? (
           children
         ) : (
-          <div className="w-full min-h-full pl-20 pr-6 py-6 max-w-6xl mx-auto">
+          <div className="w-full min-h-full px-3 sm:px-5 pt-3 pb-24 md:pb-8 md:pl-20 md:pr-6 max-w-6xl mx-auto">
             {children}
           </div>
         )}

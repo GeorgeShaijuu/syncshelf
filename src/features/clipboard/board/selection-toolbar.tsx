@@ -35,15 +35,15 @@ export function SelectionToolbar({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl border border-[#E7E0D2] bg-[#FFFEFB]/95 backdrop-blur-md shadow-[0_12px_32px_rgba(25,18,10,0.12),0_4px_12px_rgba(25,18,10,0.06)] animate-in slide-in-from-bottom-5 duration-200 select-none text-[#151515]">
-      <div className="flex items-center gap-2 pr-2 border-r border-[#EAE4D8] text-xs">
+    <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100vw-1.5rem)] sm:w-auto max-w-2xl flex flex-wrap items-center justify-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 sm:py-2.5 rounded-2xl border border-[#E7E0D2] bg-[#FFFEFB]/95 backdrop-blur-md shadow-[0_12px_32px_rgba(25,18,10,0.12),0_4px_12px_rgba(25,18,10,0.06)] animate-in slide-in-from-bottom-5 duration-200 select-none text-[#151515]">
+      <div className="flex items-center gap-2 sm:pr-2 sm:border-r border-[#EAE4D8] text-xs">
         <CheckSquare className="h-4 w-4 text-[#F28A32]" />
-        <span className="font-semibold text-[#151515]">
+        <span className="font-semibold text-[#151515] whitespace-nowrap">
           {selectedCount} of {totalCount} selected
         </span>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
         <button
           type="button"
           onClick={onSelectAll}

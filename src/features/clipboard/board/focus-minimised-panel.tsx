@@ -93,7 +93,7 @@ export function FocusMinimisedPanel({
   };
 
   return (
-    <aside className="clay-surface w-[270px] sm:w-[290px] lg:w-[320px] shrink-0 h-full p-3 sm:p-4 flex flex-col gap-2.5 overflow-y-auto scrollbar-thin select-none animate-in fade-in-50 duration-200">
+    <aside className="clay-surface w-full lg:w-[290px] xl:w-[320px] shrink-0 lg:h-full p-2 sm:p-3 lg:p-4 flex flex-row lg:flex-col items-center lg:items-stretch gap-2 lg:gap-2.5 overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto no-scrollbar lg:scrollbar-thin select-none animate-in fade-in-50 duration-200">
       {otherLanes.map((lane) => {
         const laneItems = laneItemMap.get(lane.id) || [];
         const firstItem = laneItems[0];
@@ -110,31 +110,31 @@ export function FocusMinimisedPanel({
                 onSelectLane(lane.id);
               }
             }}
-            className="group relative rounded-2xl bg-[#FFFEFA] border border-[#EDE5D9] p-3 shadow-[0_2px_8px_rgba(36,33,31,0.03),0_1px_2px_rgba(36,33,31,0.02),inset_0_1px_1px_rgba(255,255,255,0.9)] hover:border-[#DFD5C5] hover:shadow-[0_8px_20px_rgba(36,33,31,0.08),0_2px_6px_rgba(36,33,31,0.04)] hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 cursor-pointer flex items-center justify-between gap-3"
+            className="group relative shrink-0 lg:w-full rounded-xl lg:rounded-2xl bg-[#FFFEFA] border border-[#EDE5D9] px-2.5 py-1.5 lg:p-3 shadow-[0_2px_8px_rgba(36,33,31,0.03),0_1px_2px_rgba(36,33,31,0.02),inset_0_1px_1px_rgba(255,255,255,0.9)] hover:border-[#DFD5C5] hover:shadow-[0_8px_20px_rgba(36,33,31,0.08),0_2px_6px_rgba(36,33,31,0.04)] hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 cursor-pointer flex items-center justify-between gap-2 lg:gap-3"
           >
             {/* Left: Badge + Title + Count */}
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="flex items-center gap-2 lg:gap-2.5 min-w-0 lg:flex-1">
               <div
                 className={cn(
-                  "h-8 w-8 rounded-full flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform",
+                  "h-7 w-7 lg:h-8 lg:w-8 rounded-full flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform",
                   lane.badgeStyle
                 )}
               >
                 {lane.badgeContent}
               </div>
 
-              <div className="min-w-0 truncate">
-                <h4 className="text-xs font-bold text-[#24211F] leading-snug group-hover:text-[#F58B35] transition-colors truncate">
+              <div className="min-w-0">
+                <h4 className="text-xs font-bold text-[#24211F] leading-snug group-hover:text-[#F58B35] transition-colors whitespace-nowrap lg:truncate">
                   {lane.title}
                 </h4>
-                <p className="text-[10.5px] text-[#817A72] leading-none mt-0.5">
+                <p className="text-[10px] lg:text-[10.5px] text-[#817A72] leading-none mt-0.5 whitespace-nowrap">
                   {laneItems.length} {laneItems.length === 1 ? "item" : "items"}
                 </p>
               </div>
             </div>
 
-            {/* Right: First Item Compact Preview + Chevron */}
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Right: First Item Compact Preview (lg+ vertical sidebar only) + Chevron */}
+            <div className="hidden lg:flex items-center gap-2 shrink-0">
               {renderCompactPreview(lane, firstItem)}
               <ChevronRight className="h-4 w-4 text-[#AAA197] group-hover:text-[#24211F] group-hover:translate-x-0.5 transition-all" />
             </div>

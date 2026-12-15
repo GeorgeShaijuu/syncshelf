@@ -129,26 +129,29 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
   const workspaceName = activeWorkspace?.name || "My Workspace";
 
   return (
-    <header className="relative z-20 flex h-16 w-full items-center justify-between px-6 pt-3 select-none">
-      {/* Left: Logo + Search Field */}
-      <div className="flex items-center gap-6 flex-1 max-w-xl">
+    <header className="relative z-20 flex flex-wrap md:flex-nowrap w-full items-center justify-between gap-x-2 gap-y-2 px-3 pt-2.5 pb-2 md:h-16 md:gap-3 md:px-6 md:pt-3 md:pb-0 select-none shrink-0">
+      {/* Row 1 Left: Logo (+ Search on md+ via flex order) */}
+      <div className="order-1 flex items-center gap-4 lg:gap-6 min-w-0">
         {/* 1. SyncShelf Logo */}
         <Link href="/spaces" className="shrink-0 group flex items-center gap-2">
-          <span className="text-xl font-bold tracking-tight text-[#24211F] font-sans group-hover:opacity-85 transition-opacity">
+          <span className="text-lg sm:text-xl font-bold tracking-tight text-[#24211F] font-sans group-hover:opacity-85 transition-opacity">
             syncshelf
           </span>
         </Link>
+      </div>
 
+      {/* Row 2 on Mobile / Center on md+: Search Bar + Board Tool Group */}
+      <div className="order-3 md:order-2 flex items-center justify-between md:justify-center gap-1.5 sm:gap-2.5 w-full md:w-auto md:flex-1 md:max-w-2xl min-w-0">
         {/* 2. Rounded Search Bar with Tactile Inset Depth */}
-        <div className="relative w-full max-w-sm">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#817A72] stroke-[2]" />
+        <div className="relative flex-1 min-w-0 md:max-w-sm">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#817A72] stroke-[2]" />
           <input
             ref={searchInputRef}
             type="search"
             placeholder="Search anything..."
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
-            className="clay-inset w-full h-9 pl-9 pr-8 text-xs font-medium rounded-full text-[#24211F] placeholder:text-[#AAA197] focus:outline-none focus:bg-[#FFFEFA] transition-all"
+            className="clay-inset w-full h-8 sm:h-9 pl-8 sm:pl-9 pr-7 text-xs font-medium rounded-full text-[#24211F] placeholder:text-[#AAA197] focus:outline-none focus:bg-[#FFFEFA] transition-all"
           />
           {localSearch && (
             <button
@@ -157,90 +160,95 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
                 setLocalSearch("");
                 setSearchQuery("");
               }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#817A72] hover:text-[#24211F] active:scale-90 transition-transform cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#817A72] hover:text-[#24211F] active:scale-90 transition-transform cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
-      </div>
 
-      {/* Center Tool Group: Hand Tool → Select Tool → Bookmark → Sync */}
-      <div className="flex items-center gap-2.5">
-        {/* 3. Hand Tool */}
-        <button
-          type="button"
-          onClick={toggleHandTool}
-          title="Hand tool — pan the board (H)"
-          className={cn(
-            "clay-icon-btn flex h-9 w-9 items-center justify-center rounded-full transition-all cursor-pointer active:scale-90",
-            activeTool === "hand"
-              ? "bg-gradient-to-b from-[#FFE4D0] to-[#FFDDC5] text-[#F58B35] border border-[#F5C6A3] shadow-[0_2px_8px_rgba(245,139,53,0.22),inset_0_1px_1px_rgba(255,255,255,0.9)] scale-105"
-              : "bg-transparent text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5]"
-          )}
-        >
-          <Hand className="h-4 w-4 stroke-[1.8]" />
-        </button>
-
-        {/* 4. Select Tool (Viewfinder / Scan icon) */}
-        <button
-          type="button"
-          onClick={toggleSelectTool}
-          title="Select tool — select multiple items (V)"
-          className={cn(
-            "clay-icon-btn flex h-9 w-9 items-center justify-center rounded-full transition-all cursor-pointer active:scale-90",
-            activeTool === "select"
-              ? "bg-[#24211F] text-[#FFFEFA] border border-black/30 shadow-[0_3px_10px_rgba(0,0,0,0.25)] scale-105"
-              : "bg-transparent text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5]"
-          )}
-        >
-          <Scan className="h-4 w-4 stroke-[1.8]" />
-        </button>
-
-        {/* 5. Bookmark Tool */}
-        <button
-          type="button"
-          onClick={toggleBookmarkOnly}
-          title={isBookmarkOnly ? "Show all items (B)" : "Filter to bookmarked items only (B)"}
-          className={cn(
-            "clay-icon-btn flex h-9 w-9 items-center justify-center rounded-full transition-all cursor-pointer active:scale-90",
-            isBookmarkOnly
-              ? "bg-gradient-to-b from-[#FFE085] to-[#FFD36C] text-[#24211F] border border-[#F0C050] shadow-[0_2px_8px_rgba(255,211,108,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)] scale-105"
-              : "bg-transparent text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5]"
-          )}
-        >
-          <Bookmark className={cn("h-4 w-4 stroke-[1.8]", isBookmarkOnly && "fill-current text-[#24211F]")} />
-        </button>
-
-        {/* 6. Sync Indicator Tool */}
-        <div
-          title={
-            lastSyncedAt
-              ? `Realtime active. Last updated at ${lastSyncedAt.toLocaleTimeString()}`
-              : "Realtime synchronization active"
-          }
-          className="flex h-9 w-9 items-center justify-center rounded-full text-[#817A72] transition-all cursor-default"
-        >
-          <RotateCw
+        {/* Tool Group: Hand Tool → Select Tool → Bookmark → Sync */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* 3. Hand Tool */}
+          <button
+            type="button"
+            onClick={toggleHandTool}
+            title="Hand tool — pan the board (H)"
+            aria-label="Hand tool"
             className={cn(
-              "h-4 w-4 stroke-[1.8] transition-transform",
-              syncState === "syncing" && "animate-spin text-[#F58B35]"
+              "clay-icon-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full transition-all cursor-pointer active:scale-90",
+              activeTool === "hand"
+                ? "bg-gradient-to-b from-[#FFE4D0] to-[#FFDDC5] text-[#F58B35] border border-[#F5C6A3] shadow-[0_2px_8px_rgba(245,139,53,0.22),inset_0_1px_1px_rgba(255,255,255,0.9)] scale-105"
+                : "bg-transparent text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5]"
             )}
-          />
+          >
+            <Hand className="h-3.5 w-3.5 sm:h-4 sm:w-4 stroke-[1.8]" />
+          </button>
+
+          {/* 4. Select Tool (Viewfinder / Scan icon) */}
+          <button
+            type="button"
+            onClick={toggleSelectTool}
+            title="Select tool — select multiple items (V)"
+            aria-label="Select tool"
+            className={cn(
+              "clay-icon-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full transition-all cursor-pointer active:scale-90",
+              activeTool === "select"
+                ? "bg-[#24211F] text-[#FFFEFA] border border-black/30 shadow-[0_3px_10px_rgba(0,0,0,0.25)] scale-105"
+                : "bg-transparent text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5]"
+            )}
+          >
+            <Scan className="h-3.5 w-3.5 sm:h-4 sm:w-4 stroke-[1.8]" />
+          </button>
+
+          {/* 5. Bookmark Tool */}
+          <button
+            type="button"
+            onClick={toggleBookmarkOnly}
+            title={isBookmarkOnly ? "Show all items (B)" : "Filter to bookmarked items only (B)"}
+            aria-label="Filter pinned items"
+            className={cn(
+              "clay-icon-btn flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full transition-all cursor-pointer active:scale-90",
+              isBookmarkOnly
+                ? "bg-gradient-to-b from-[#FFE085] to-[#FFD36C] text-[#24211F] border border-[#F0C050] shadow-[0_2px_8px_rgba(255,211,108,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)] scale-105"
+                : "bg-transparent text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5]"
+            )}
+          >
+            <Bookmark className={cn("h-3.5 w-3.5 sm:h-4 sm:w-4 stroke-[1.8]", isBookmarkOnly && "fill-current text-[#24211F]")} />
+          </button>
+
+          {/* 6. Sync Indicator Tool */}
+          <div
+            title={
+              lastSyncedAt
+                ? `Realtime active. Last updated at ${lastSyncedAt.toLocaleTimeString()}`
+                : "Realtime synchronization active"
+            }
+            className="flex h-8 w-7 sm:h-9 sm:w-9 items-center justify-center rounded-full text-[#817A72] transition-all cursor-default"
+          >
+            <RotateCw
+              className={cn(
+                "h-3.5 w-3.5 sm:h-4 sm:w-4 stroke-[1.8] transition-transform",
+                syncState === "syncing" && "animate-spin text-[#F58B35]"
+              )}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Far Right: Collaborators Avatar Stack, Spaces Link and Workspace Selector */}
-      <div className="flex items-center gap-2.5 shrink-0">
-        <CollaboratorAvatarStack collaborators={otherCollaborators} />
+      {/* Row 1 Right: Collaborators Avatar Stack, Spaces Link, Workspace Selector & Share */}
+      <div className="order-2 md:order-3 flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <div className="hidden sm:flex">
+          <CollaboratorAvatarStack collaborators={otherCollaborators} />
+        </div>
 
         <Link href="/spaces" title="Spaces Collection">
           <button
             type="button"
-            className="clay-icon-btn flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-semibold text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5] transition-all cursor-pointer"
+            className="clay-icon-btn flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5] transition-all cursor-pointer"
           >
-            <Compass className="h-4 w-4 text-[#F58B35]" />
-            <span className="hidden md:inline">Spaces</span>
+            <Compass className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#F58B35]" />
+            <span>Spaces</span>
           </button>
         </Link>
 
@@ -249,13 +257,13 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
             ref={workspaceTriggerRef}
             type="button"
             onClick={() => setWorkspaceMenuOpen((prev) => !prev)}
-            className="clay-btn-secondary flex items-center gap-2 h-9 px-4 text-xs font-bold text-[#24211F] active:scale-95 transition-all cursor-pointer"
+            className="clay-btn-secondary flex items-center gap-1.5 sm:gap-2 h-8 sm:h-9 px-2.5 sm:px-4 text-[11px] sm:text-xs font-bold text-[#24211F] active:scale-95 transition-all cursor-pointer max-w-[115px] sm:max-w-[180px]"
           >
-            <Layers className="h-3.5 w-3.5 text-[#24211F]" />
-            <span>{workspaceName}</span>
+            <Layers className="h-3.5 w-3.5 text-[#24211F] shrink-0" />
+            <span className="truncate">{workspaceName}</span>
             <ChevronDown
               className={cn(
-                "h-3.5 w-3.5 text-[#817A72] ml-0.5 transition-transform duration-200",
+                "h-3.5 w-3.5 text-[#817A72] shrink-0 transition-transform duration-200",
                 workspaceMenuOpen && "rotate-180"
               )}
             />
@@ -265,7 +273,7 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
           {workspaceMenuOpen && (
             <div
               ref={workspaceMenuRef}
-              className="absolute right-0 top-11 z-50 w-60 rounded-2xl border border-[#EDE5D9] bg-[#FFFEFA] p-2 shadow-[0_14px_36px_rgba(36,33,31,0.12),0_4px_12px_rgba(36,33,31,0.06),inset_0_1px_1px_rgba(255,255,255,1)] animate-pop-in"
+              className="absolute right-0 top-10 sm:top-11 z-50 w-60 rounded-2xl border border-[#EDE5D9] bg-[#FFFEFA] p-2 shadow-[0_14px_36px_rgba(36,33,31,0.12),0_4px_12px_rgba(36,33,31,0.06),inset_0_1px_1px_rgba(255,255,255,1)] animate-pop-in"
             >
               <div className="px-3 py-1.5 text-[10px] font-bold text-[#817A72] uppercase tracking-wider">
                 Workspaces ({workspaces.length})
@@ -327,7 +335,7 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
             title="Share workspace and manage access"
             aria-label="Share workspace"
             aria-expanded={shareModalOpen}
-            className="clay-btn-primary flex items-center gap-1.5 h-9 px-4 text-xs font-bold active:scale-95 transition-all cursor-pointer shrink-0"
+            className="clay-btn-primary flex items-center gap-1.5 h-8 sm:h-9 px-3 sm:px-4 text-[11px] sm:text-xs font-bold active:scale-95 transition-all cursor-pointer shrink-0"
           >
             <Share2 className="h-3.5 w-3.5 stroke-[2.2]" />
             <span>Share</span>

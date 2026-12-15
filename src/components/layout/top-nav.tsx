@@ -32,7 +32,7 @@ export function TopNav({
   const getPageTitle = (path: string) => {
     if (path === "/pinned") return "Pinned";
     if (path === "/shared" || path === "/shares") return "Shared Links";
-    if (path === "/members") return "Team";
+    if (path === "/open-source") return "Open Source";
     if (path === "/settings") return "Settings";
     return "Board";
   };

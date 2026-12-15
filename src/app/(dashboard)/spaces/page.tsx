@@ -156,7 +156,7 @@ export default function SpacesCollectionPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
           {/* Search bar */}
           <div className="relative flex-1 sm:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#AAA197]" />
@@ -219,7 +219,7 @@ export default function SpacesCollectionPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
               <Link href="/calendar">
                 <ClayButton variant="secondary" size="md">
                   <CalendarIcon className="h-3.5 w-3.5" />
@@ -331,7 +331,7 @@ export default function SpacesCollectionPage() {
                         type="button"
                         onClick={(e) => handleDismissRecent(e, space.shareId)}
                         title="Dismiss from recents"
-                        className="opacity-0 group-hover:opacity-100 transition-opacity h-6 w-6 rounded-lg text-[#AAA197] hover:text-red-500 hover:bg-red-50 flex items-center justify-center"
+                        className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity h-6 w-6 rounded-lg text-[#AAA197] hover:text-red-500 hover:bg-red-50 flex items-center justify-center"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>

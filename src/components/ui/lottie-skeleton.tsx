@@ -125,7 +125,7 @@ export function BoardLaneSkeleton({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "flex flex-col w-[280px] sm:w-[305px] md:w-[325px] lg:w-[340px] xl:w-[355px] shrink-0 h-full rounded-3xl bg-[#F2ECE3]/80 border border-[#E7E0D2] p-3 shadow-[inset_0_2px_4px_rgba(0,0,0,0.025),0_1px_2px_rgba(255,255,255,0.7)] select-none",
+        "flex flex-col w-[min(86vw,310px)] sm:w-[305px] md:w-[325px] lg:w-[340px] xl:w-[355px] shrink-0 h-full rounded-3xl bg-[#F2ECE3]/80 border border-[#E7E0D2] p-3 shadow-[inset_0_2px_4px_rgba(0,0,0,0.025),0_1px_2px_rgba(255,255,255,0.7)] select-none",
         className
       )}
     >

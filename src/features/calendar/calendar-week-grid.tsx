@@ -35,9 +35,9 @@ export function CalendarWeekGrid({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0">
-      {/* 7 Columns for Week */}
-      <div className="grid grid-cols-7 gap-2.5 h-full min-h-0">
+    <div className="lg:flex-1 flex flex-col min-h-0">
+      {/* Responsive Columns for Week: 1 col mobile, 2 cols sm, 7 cols lg+ */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 lg:h-full lg:min-h-0">
         {days.map((day, idx) => {
           const weekdayName = WEEKDAYS[idx] || "";
           const isSelected = day.isSelected;
@@ -50,7 +50,7 @@ export function CalendarWeekGrid({
               tabIndex={0}
               onClick={() => onSelectDate(day.dateString)}
               className={cn(
-                "flex flex-col h-full rounded-2xl border p-2.5 transition-all select-none cursor-pointer overflow-hidden",
+                "flex flex-col min-h-[120px] lg:h-full rounded-2xl border p-2.5 transition-all select-none cursor-pointer overflow-hidden",
                 isSelected
                   ? "clay-cell-selected"
                   : "bg-[#FFFEFA] border-[#EDE5D9] hover:border-[#DFD5C5] hover:shadow-[0_4px_12px_rgba(36,33,31,0.03)]"

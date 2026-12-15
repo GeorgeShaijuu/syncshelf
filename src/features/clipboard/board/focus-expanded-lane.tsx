@@ -75,12 +75,12 @@ export function FocusExpandedLane({
         <div
           key={item.id}
           className={cn(
-            "group relative rounded-2xl bg-[#FFFEFB] border p-4 shadow-[0_2px_8px_rgba(20,15,10,0.03),0_1px_2px_rgba(20,15,10,0.02)] hover:border-[#DDD4C4] hover:shadow-[0_8px_20px_rgba(25,18,12,0.06),0_2px_6px_rgba(25,18,12,0.03)] transition-all duration-200 flex items-start justify-between gap-4",
+            "group relative rounded-2xl bg-[#FFFEFB] border p-3.5 sm:p-4 shadow-[0_2px_8px_rgba(20,15,10,0.03),0_1px_2px_rgba(20,15,10,0.02)] hover:border-[#DDD4C4] hover:shadow-[0_8px_20px_rgba(25,18,12,0.06),0_2px_6px_rgba(25,18,12,0.03)] transition-all duration-200 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-4 min-w-0",
             item.isPinned ? "border-[#F8D2B0] bg-[#FFFDFC]" : "border-[#E7E0D2]"
           )}
         >
           {/* Left: Accent Bar + Title + Preview */}
-          <div className="flex items-start gap-3 min-w-0 flex-1">
+          <div className="flex items-start gap-3 min-w-0 flex-1 w-full">
             <div
               className={cn(
                 "w-1 h-6 rounded-full shrink-0 mt-0.5",
@@ -88,11 +88,11 @@ export function FocusExpandedLane({
               )}
             />
             <div className="min-w-0 flex-1 space-y-1">
-              <h4 className="text-sm font-semibold text-[#151515] leading-snug">
+              <h4 className="text-sm font-semibold text-[#151515] leading-snug break-words">
                 {item.title}
               </h4>
               {item.content && item.content !== item.title && (
-                <p className="text-xs text-[#77736D] leading-relaxed line-clamp-2">
+                <p className="text-xs text-[#77736D] leading-relaxed line-clamp-2 break-words">
                   {item.content}
                 </p>
               )}
@@ -100,7 +100,7 @@ export function FocusExpandedLane({
           </div>
 
           {/* Right: Timestamp + Copy + Bookmark + 3-Dots */}
-          <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+          <div className="flex items-center justify-end gap-2 sm:gap-2.5 shrink-0 pt-0.5">
             <span className="text-xs text-[#77736D] font-medium">{timeStr}</span>
 
             <button
@@ -150,20 +150,20 @@ export function FocusExpandedLane({
         <div
           key={item.id}
           className={cn(
-            "group relative rounded-2xl bg-[#1C1C24] text-white border p-4 shadow-[0_4px_16px_rgba(0,0,0,0.18)] hover:border-white/20 hover:shadow-[0_12px_28px_rgba(0,0,0,0.25)] transition-all duration-200 flex flex-col gap-3",
+            "group relative rounded-2xl bg-[#1C1C24] text-white border p-3.5 sm:p-4 shadow-[0_4px_16px_rgba(0,0,0,0.18)] hover:border-white/20 hover:shadow-[0_12px_28px_rgba(0,0,0,0.25)] transition-all duration-200 flex flex-col gap-3 min-w-0",
             item.isPinned ? "border-[#F28A32]/60 ring-1 ring-[#F28A32]/40" : "border-white/10"
           )}
         >
           {/* Header with Title and Language Pill */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="rounded-md bg-blue-500/20 text-blue-300 font-mono text-[10px] font-bold px-2 py-0.5 border border-blue-400/30">
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span className="rounded-md bg-blue-500/20 text-blue-300 font-mono text-[10px] font-bold px-2 py-0.5 border border-blue-400/30 shrink-0">
                 {lang}
               </span>
               <h4 className="text-xs font-semibold text-gray-200 truncate">{item.title}</h4>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <span className="text-[11px] text-gray-400">{timeStr}</span>
 
               <button
@@ -239,12 +239,12 @@ export function FocusExpandedLane({
         <div
           key={item.id}
           className={cn(
-            "group relative rounded-2xl bg-[#FFFEFB] border p-4 shadow-[0_2px_8px_rgba(20,15,10,0.03)] hover:border-[#DDD4C4] hover:shadow-[0_8px_20px_rgba(25,18,12,0.06)] transition-all flex items-center justify-between gap-4",
+            "group relative rounded-2xl bg-[#FFFEFB] border p-3.5 sm:p-4 shadow-[0_2px_8px_rgba(20,15,10,0.03)] hover:border-[#DDD4C4] hover:shadow-[0_8px_20px_rgba(25,18,12,0.06)] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 min-w-0",
             item.isPinned ? "border-[#F8D2B0] bg-[#FFFDFC]" : "border-[#E7E0D2]"
           )}
         >
           {/* Favicon + Title + URL */}
-          <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-3 min-w-0 flex-1 w-full">
             <div className="h-8 w-8 rounded-full bg-[#EAE6DE] flex items-center justify-center shrink-0 shadow-2xs text-[#151515]">
               {isGitHub ? (
                 <Github className="h-4 w-4" />
@@ -261,7 +261,7 @@ export function FocusExpandedLane({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-2 shrink-0">
             <span className="text-xs text-[#77736D] font-medium mr-1">{timeStr}</span>
 
             <a
@@ -319,11 +319,11 @@ export function FocusExpandedLane({
       <div
         key={item.id}
         className={cn(
-          "group relative rounded-2xl bg-[#FFFEFB] border p-4 shadow-[0_2px_8px_rgba(20,15,10,0.03)] hover:border-[#DDD4C4] hover:shadow-[0_8px_20px_rgba(25,18,12,0.06)] transition-all flex items-center justify-between gap-4",
+          "group relative rounded-2xl bg-[#FFFEFB] border p-3.5 sm:p-4 shadow-[0_2px_8px_rgba(20,15,10,0.03)] hover:border-[#DDD4C4] hover:shadow-[0_8px_20px_rgba(25,18,12,0.06)] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 min-w-0",
           item.isPinned ? "border-[#F8D2B0] bg-[#FFFDFC]" : "border-[#E7E0D2]"
         )}
       >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+        <div className="flex items-center gap-3 min-w-0 flex-1 w-full">
           <div className="h-8 w-8 rounded-full bg-[#FFE8D6] flex items-center justify-center shrink-0 text-[#A65E26] shadow-2xs font-bold text-xs">
             {lane.badgeContent}
           </div>
@@ -338,7 +338,7 @@ export function FocusExpandedLane({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={(e) => handleCopy(e, item)}
@@ -380,16 +380,16 @@ export function FocusExpandedLane({
   };
 
   return (
-    <div className="clay-surface flex-1 h-full p-5 sm:p-6 flex flex-col gap-4 overflow-hidden select-none animate-in fade-in-50 duration-200">
-      {/* 1. Top Header Row (Matches reference image) */}
-      <div className="flex items-center justify-between pb-3 border-b border-[#EDE5D9]/70 shrink-0">
+    <div className="clay-surface flex-1 min-w-0 min-h-0 h-full p-3.5 sm:p-5 lg:p-6 flex flex-col gap-3 sm:gap-4 overflow-hidden select-none animate-in fade-in-50 duration-200">
+      {/* 1. Top Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#EDE5D9]/70 shrink-0">
         {/* Left: "All Lanes" button + Lane Icon + Lane Name + Count */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={onRestoreBoard}
             title="Restore full board mode (Esc)"
-            className="clay-btn-secondary h-8 px-3.5 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+            className="clay-btn-secondary h-8 px-3 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer shrink-0"
           >
             <LayoutGrid className="h-3.5 w-3.5 stroke-[2]" />
             <span>All Lanes</span>
@@ -398,30 +398,30 @@ export function FocusExpandedLane({
           {/* Circular Badge */}
           <div
             className={cn(
-              "h-9 w-9 rounded-full flex items-center justify-center shrink-0 shadow-xs",
+              "h-8 w-8 sm:h-9 sm:w-9 rounded-full flex items-center justify-center shrink-0 shadow-xs",
               lane.badgeStyle
             )}
           >
             {lane.badgeContent}
           </div>
 
-          <div>
-            <h2 className="text-lg font-bold text-[#24211F] leading-none">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-[#24211F] leading-none truncate">
               {lane.title}
             </h2>
-            <p className="text-xs text-[#817A72] leading-none mt-1">
+            <p className="text-[11px] sm:text-xs text-[#817A72] leading-none mt-1">
               {items.length} {items.length === 1 ? "item" : "items"}
             </p>
           </div>
         </div>
 
         {/* Right: + Add Button + Paste Button + 3-Dots Menu */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {canManage && (
             <button
               type="button"
               onClick={() => onAddItem(lane.id)}
-              className="clay-btn-primary h-8 px-4 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              className="clay-btn-primary h-8 px-3 sm:px-4 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
               <span>Add {lane.title}</span>
@@ -432,7 +432,7 @@ export function FocusExpandedLane({
             <button
               type="button"
               onClick={() => onPasteToLane(lane.id)}
-              className="clay-btn-secondary h-8 px-3.5 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              className="clay-btn-secondary h-8 px-3 sm:px-3.5 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
               title="Paste clipboard content here (Ctrl+V)"
             >
               <ClipboardPaste className="h-3.5 w-3.5 text-[#817A72] stroke-[2]" />

@@ -124,7 +124,7 @@ SyncShelf is engineered with a **Zero Client Write Trust** security philosophy:
 ### 2. Installation
 
 ```bash
-git clone https://github.com/your-username/syncshelf.git
+git clone https://github.com/GeorgeShaijuu/syncshelf.git
 cd syncshelf
 npm install
 ```

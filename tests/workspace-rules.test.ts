@@ -304,11 +304,6 @@ describe("Workspace Business Rules & API Handlers", () => {
                 createdAt: { toDate: () => new Date("2026-01-01T00:00:00Z") },
               }),
             }),
-            collection: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                get: vi.fn().mockResolvedValue({ size: 2 }),
-              }),
-            }),
           }),
         }),
       };
@@ -329,7 +324,6 @@ describe("Workspace Business Rules & API Handlers", () => {
       expect(data.isOwner).toBe(true);
       expect(data.storage).toBeDefined();
       expect(data.storage.maxUploadSizeBytes).toBe(26214400);
-      expect(data.pendingInvitesCount).toBe(2);
     });
   });
 

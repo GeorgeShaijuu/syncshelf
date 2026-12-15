@@ -5,7 +5,7 @@ import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { canViewWorkspace, getWorkspaceMemberRole } from "@/lib/authz/permissions";
 import { updateWorkspaceSchema } from "@/lib/validation/workspace";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
-import { toDateSafe } from "@/lib/validation/team";
+import { toDateSafe } from "@/lib/validation/share";
 import { hasR2Config } from "@/lib/env";
 
 interface RouteParams {
@@ -53,22 +53,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const wsData = wsDoc.data()!;
     const isOwner = role === "owner";
 
-    // Count pending invitations if owner
-    let pendingInvitesCount = 0;
-    if (isOwner) {
-      try {
-        const pendingSnap = await adminDb
-          .collection("workspaces")
-          .doc(workspaceId)
-          .collection("invites")
-          .where("status", "==", "pending")
-          .get();
-        pendingInvitesCount = pendingSnap.size;
-      } catch {
-        // Fallback to 0 if subcollection is empty
-      }
-    }
-
     // Server-side R2 configuration check (never exposes keys or secrets)
     const r2Ready = hasR2Config();
 
@@ -84,7 +68,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       isOwner,
       createdAt: createdAtDate.toISOString(),
       updatedAt: updatedAtDate.toISOString(),
-      pendingInvitesCount: isOwner ? pendingInvitesCount : undefined,
       storage: {
         isConfigured: r2Ready,
         provider: "Cloudflare R2 (Private S3 API)",

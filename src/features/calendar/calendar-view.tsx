@@ -40,6 +40,7 @@ interface CalendarViewProps {
   onPasteCapture: (dateString: string) => void;
   customUpdateUrl?: (item: ClipboardItem) => string;
   customDeleteUrl?: (item: ClipboardItem) => string;
+  hasLeftRail?: boolean;
 }
 
 const VIEW_OPTIONS: { label: string; value: CalendarViewMode }[] = [
@@ -60,6 +61,7 @@ export function CalendarView({
   onPasteCapture,
   customUpdateUrl,
   customDeleteUrl,
+  hasLeftRail = true,
 }: CalendarViewProps) {
   // 1. Current viewed month/year date
   const [viewDate, setViewDate] = React.useState<Date>(() => new Date());
@@ -150,28 +152,33 @@ export function CalendarView({
   }, [viewDate, selectedDateString, items]);
 
   return (
-    <div className="flex-1 w-full h-[calc(100vh-4.5rem)] pl-20 pr-6 pt-2 pb-3 flex items-start gap-4 overflow-hidden select-none animate-in fade-in-50 duration-200">
-      {/* Central Calendar Workspace (~75% width) */}
-      <section className="clay-surface flex-1 h-full p-5 sm:p-6 flex flex-col gap-4 overflow-hidden">
+    <div
+      className={cn(
+        "flex-1 min-h-0 w-full h-full px-3 pt-1.5 flex flex-col lg:flex-row items-stretch gap-3 lg:gap-4 overflow-y-auto lg:overflow-hidden scrollbar-thin select-none animate-in fade-in-50 duration-200",
+        hasLeftRail ? "pb-24 md:pb-4 md:pl-20 md:pr-6" : "pb-4 md:px-6"
+      )}
+    >
+      {/* Central Calendar Workspace (~75% width on lg+) */}
+      <section className="clay-surface w-full shrink-0 lg:shrink lg:flex-1 lg:min-w-0 lg:h-full p-3.5 sm:p-5 lg:p-6 flex flex-col gap-3 sm:gap-4 lg:overflow-hidden">
         {/* Top Header Row */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EDE5D9]/70 shrink-0">
           {/* Left: Icon Badge + Title + Subtitle */}
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-2xl bg-gradient-to-b from-[#FFE4D0] to-[#FFDDC5] border border-[#F5C6A3] flex items-center justify-center text-[#F58B35] shadow-[0_2px_8px_rgba(245,139,53,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] shrink-0">
-              <CalendarIcon className="h-5 w-5 stroke-[2]" />
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-2xl bg-gradient-to-b from-[#FFE4D0] to-[#FFDDC5] border border-[#F5C6A3] flex items-center justify-center text-[#F58B35] shadow-[0_2px_8px_rgba(245,139,53,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] shrink-0">
+              <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5 stroke-[2]" />
             </div>
-            <div>
-              <h2 className="text-xl font-bold text-[#24211F] leading-tight">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-[#24211F] leading-tight">
                 Calendar
               </h2>
-              <p className="text-xs text-[#817A72] leading-none mt-0.5">
+              <p className="text-[11px] sm:text-xs text-[#817A72] leading-snug mt-0.5">
                 All your clips, organised by date
               </p>
             </div>
           </div>
 
           {/* Right Controls: View Switcher + Month Navigation + Today Button */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto justify-between sm:justify-end">
             {/* 1. View Mode Segment Tabs (Month / Week / Day) */}
             <ClayTabs
               options={VIEW_OPTIONS}
@@ -185,12 +192,13 @@ export function CalendarView({
                 type="button"
                 onClick={handlePrev}
                 title="Previous period"
+                aria-label="Previous period"
                 className="clay-icon-btn h-8 w-8 flex items-center justify-center text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5] cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4 stroke-[2]" />
               </button>
 
-              <span className="min-w-[92px] text-center text-xs font-bold text-[#24211F]">
+              <span className="min-w-[82px] sm:min-w-[92px] text-center text-xs font-bold text-[#24211F]">
                 {monthYearLabel}
               </span>
 
@@ -198,6 +206,7 @@ export function CalendarView({
                 type="button"
                 onClick={handleNext}
                 title="Next period"
+                aria-label="Next period"
                 className="clay-icon-btn h-8 w-8 flex items-center justify-center text-[#817A72] hover:text-[#24211F] hover:bg-[#F5EFE5] cursor-pointer"
               >
                 <ChevronRight className="h-4 w-4 stroke-[2]" />
@@ -208,7 +217,7 @@ export function CalendarView({
             <button
               type="button"
               onClick={handleToday}
-              className="clay-btn-secondary h-8 px-3.5 text-xs font-bold text-[#24211F] active:scale-95 cursor-pointer"
+              className="clay-btn-secondary h-8 px-3.5 text-xs font-bold text-[#24211F] active:scale-95 cursor-pointer shrink-0"
             >
               Today
             </button>

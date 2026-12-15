@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { POST as batchPublicShareItems } from "@/app/api/public/shares/[token]/items/batch/route";
-import { PATCH as updateMemberRole } from "@/app/api/workspaces/[workspaceId]/members/[uid]/route";
 import {
   getClientCachedData,
   setClientCachedData,
@@ -268,67 +267,5 @@ describe("360° Realtime Sync & Instant Optimistic Infrastructure", () => {
       params: Promise.resolve({ token: "tok" }),
     });
     expect(res.status).toBe(403);
-  });
-
-  it("syncs active share recipients and publishes share:updated when changing a member role", async () => {
-    const db = createStatefulFirestore();
-    db.store.set("workspaces/ws_1", { name: "Studio", ownerUid: "owner_1" });
-    db.store.set("workspaces/ws_1/members/user_2", {
-      uid: "user_2",
-      email: "user2@example.com",
-      role: "editor",
-      status: "active",
-    });
-    db.store.set("users/user_2/workspaceMemberships/ws_1", {
-      workspaceId: "ws_1",
-      role: "editor",
-    });
-    db.store.set("workspaces/ws_1/shares/share_1", {
-      shareId: "share_1",
-      status: "active",
-      invitedRecipients: [
-        { email: "user2@example.com", permission: "editor", addedAt: "2026-01-01T00:00:00Z" },
-      ],
-    });
-    db.store.set("workspaces/ws_1/sharedCollaborators/user_2", {
-      uid: "user_2",
-      email: "user2@example.com",
-      role: "editor",
-      status: "active",
-    });
-
-    vi.spyOn(adminModule, "getAdminDb").mockReturnValue(db);
-    vi.spyOn(tokenModule, "verifyAuthToken").mockResolvedValue({
-      uid: "owner_1",
-      email: "owner@example.com",
-      decodedToken: {} as any,
-    });
-    vi.spyOn(permModule, "getWorkspaceMemberRole").mockResolvedValue("owner");
-    vi.spyOn(auditModule, "logAuditEvent").mockResolvedValue("evt_role");
-    const publishSpy = vi
-      .spyOn(eventsModule, "publishWorkspaceEvent")
-      .mockResolvedValue(Date.now());
-
-    const req = new NextRequest("http://localhost:3000/api/workspaces/ws_1/members/user_2", {
-      method: "PATCH",
-      headers: { authorization: "Bearer owner_tok", "content-type": "application/json" },
-      body: JSON.stringify({ role: "viewer" }),
-    });
-
-    const res = await updateMemberRole(req, {
-      params: Promise.resolve({ workspaceId: "ws_1", uid: "user_2" }),
-    });
-    expect(res.status).toBe(200);
-
-    expect(db.store.get("workspaces/ws_1/members/user_2").role).toBe("viewer");
-    expect(db.store.get("users/user_2/workspaceMemberships/ws_1").role).toBe("viewer");
-    expect(db.store.get("workspaces/ws_1/shares/share_1").invitedRecipients[0].permission).toBe(
-      "viewer"
-    );
-    expect(db.store.get("workspaces/ws_1/sharedCollaborators/user_2").role).toBe("viewer");
-    expect(publishSpy).toHaveBeenCalledWith(
-      "ws_1",
-      expect.objectContaining({ type: "share:updated", actorUid: "owner_1" })
-    );
   });
 });

@@ -893,9 +893,21 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
     );
   }, [items, searchFilter]);
 
+  const isCanvasScope =
+    Boolean(shareMetadata) &&
+    !errorStatus &&
+    (shareMetadata?.scope === "board" ||
+      shareMetadata?.scope === "calendar" ||
+      shareMetadata?.scope === "workspace");
+
   return (
     <BoardProvider>
-      <div className="relative min-h-screen bg-[#FAF7F0] text-[#24211F] flex flex-col selection:bg-[#F58B35]/20 selection:text-[#F58B35] overflow-x-hidden">
+      <div
+        className={cn(
+          "relative bg-[#FAF7F0] text-[#24211F] flex flex-col selection:bg-[#F58B35]/20 selection:text-[#F58B35] overflow-x-hidden",
+          isCanvasScope ? "h-[100dvh] overflow-hidden" : "min-h-[100dvh]"
+        )}
+      >
         <OrganicBackgroundArtwork />
 
         {/* Hidden file input for uploads */}
@@ -907,8 +919,8 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
         />
 
         {/* Top Header */}
-        <header className="sticky top-0 z-40 border-b border-[#EDE5D9] bg-[#FFFEFA]/90 backdrop-blur-md px-4 sm:px-6 h-14 flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-40 border-b border-[#EDE5D9] bg-[#FFFEFA]/90 backdrop-blur-md px-3 sm:px-6 py-2 min-h-[3.5rem] flex flex-wrap items-center justify-between gap-2 shadow-2xs shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link href="/" className="group flex items-center gap-2">
               <span className="font-bold text-base text-[#24211F] tracking-tight">
                 syncshelf
@@ -933,14 +945,14 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
             )}
           </div>
 
-          {/* Center: Scope View Switcher (for workspace scope) & Search */}
+          {/* Center: Scope View Switcher (for workspace scope) - visible on ALL screen sizes */}
           {shareMetadata && shareMetadata.scope === "workspace" && (
-            <div className="hidden md:flex items-center gap-1 bg-[#F5EFE5] p-1 rounded-xl border border-[#EDE5D9]">
+            <div className="order-3 md:order-2 w-full md:w-auto flex items-center justify-center gap-1 bg-[#F5EFE5] p-1 rounded-xl border border-[#EDE5D9]">
               <button
                 type="button"
                 onClick={() => setActiveTab("board")}
                 className={cn(
-                  "px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors",
+                  "flex-1 md:flex-initial justify-center px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer",
                   activeTab === "board"
                     ? "bg-white text-[#24211F] shadow-xs"
                     : "text-[#736B63] hover:text-[#24211F]"
@@ -953,7 +965,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
                 type="button"
                 onClick={() => setActiveTab("calendar")}
                 className={cn(
-                  "px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors",
+                  "flex-1 md:flex-initial justify-center px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer",
                   activeTab === "calendar"
                     ? "bg-white text-[#24211F] shadow-xs"
                     : "text-[#736B63] hover:text-[#24211F]"
@@ -966,7 +978,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
           )}
 
           {/* Right Controls */}
-          <div className="flex items-center gap-2.5">
+          <div className="order-2 md:order-3 flex flex-wrap items-center gap-1.5 sm:gap-2.5 shrink-0">
             <CollaboratorAvatarStack collaborators={otherCollaborators} />
             {shareMetadata && (
               <span
@@ -1085,7 +1097,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
         </header>
 
         {/* Main Content Area */}
-        <main className="flex-1 w-full relative">
+        <main className="flex-1 min-h-0 w-full relative flex flex-col">
           {loading ? (
             <div className="flex-1 w-full overflow-hidden pl-6 pr-6 pt-3 pb-3 flex items-start gap-5 no-scrollbar">
               <BoardLaneSkeleton />
@@ -1157,12 +1169,13 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
             shareMetadata.scope === "board" ||
             (shareMetadata.scope === "workspace" && activeTab === "board") ? (
               /* 1. Live Board Canvas */
-              <div className="h-[calc(100vh-3.5rem)] w-full overflow-hidden">
+              <div className="flex-1 min-h-0 h-full w-full overflow-hidden flex flex-col">
                 <BoardCanvas
                   workspace={sharedWorkspace}
                   items={filteredItems}
                   loading={false}
                   canManage={canEdit}
+                  hasLeftRail={false}
                   onPinToggle={handlePinToggle}
                   onItemCreated={handleItemCreated}
                   onItemReconciled={handleItemReconciled}
@@ -1177,11 +1190,12 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
             ) : shareMetadata.scope === "calendar" ||
               (shareMetadata.scope === "workspace" && activeTab === "calendar") ? (
               /* 2. Live Calendar View */
-              <div className="h-[calc(100vh-3.5rem)] w-full overflow-y-auto p-4 sm:p-6">
+              <div className="flex-1 min-h-0 h-full w-full overflow-hidden flex flex-col pt-1 sm:pt-2">
                 <CalendarView
                   workspace={sharedWorkspace}
                   items={filteredItems}
                   canManage={canEdit}
+                  hasLeftRail={false}
                   onPinToggle={handlePinToggle}
                   onItemCreated={handleItemCreated}
                   onItemUpdated={handleItemUpdated}
