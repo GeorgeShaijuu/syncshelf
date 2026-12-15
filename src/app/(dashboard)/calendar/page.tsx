@@ -14,6 +14,7 @@ import {
 } from "@/features/clipboard/capture";
 import { getAuthHeaders } from "@/features/auth/auth-helpers";
 import { uploadFileToR2 } from "@/features/clipboard/r2-upload-client";
+import { QuickCaptureModal } from "@/features/clipboard/quick-capture-modal";
 import { ClipboardItem, formatLocalDateString } from "@/lib/validation/item";
 
 export default function CalendarPage() {
@@ -35,6 +36,8 @@ export default function CalendarPage() {
 
   // Track currently active calendar date in a ref for global keyboard paste
   const activeDateRef = React.useRef<string>(formatLocalDateString(new Date()));
+  const [captureOpen, setCaptureOpen] = React.useState(false);
+  const [captureDate, setCaptureDate] = React.useState<string | undefined>(undefined);
 
   const saveDetectedTextOptimistically = React.useCallback(
     async (
@@ -126,13 +129,24 @@ export default function CalendarPage() {
   const handlePasteButton = async (targetDateString: string) => {
     if (!activeWorkspace || !canManage) return;
     try {
+      if (!navigator.clipboard?.readText) {
+        setCaptureDate(targetDateString);
+        setCaptureOpen(true);
+        return;
+      }
       const text = await navigator.clipboard.readText();
-      if (!text || !text.trim()) return;
+      if (!text || !text.trim()) {
+        setCaptureDate(targetDateString);
+        setCaptureOpen(true);
+        return;
+      }
 
       const detected = detectContent(text);
       await saveDetectedTextOptimistically(detected, targetDateString);
-    } catch (err) {
-      console.error("Paste button failed:", err);
+    } catch {
+      // Browser denied programmatic clipboard.readText(): fall back cleanly to QuickCaptureModal
+      setCaptureDate(targetDateString);
+      setCaptureOpen(true);
     }
   };
 
@@ -158,19 +172,33 @@ export default function CalendarPage() {
   }
 
   return (
-    <CalendarView
-      workspace={activeWorkspace}
-      items={items}
-      loading={loading}
-      canManage={canManage}
-      onPinToggle={optimisticPinToggle}
-      onItemCreated={optimisticItemCreated}
-      onItemUpdated={optimisticItemUpdated}
-      onItemDeleted={optimisticItemDeleted}
-      onPasteCapture={(dateStr) => {
-        activeDateRef.current = dateStr;
-        handlePasteButton(dateStr);
-      }}
-    />
+    <>
+      <CalendarView
+        workspace={activeWorkspace}
+        items={items}
+        loading={loading}
+        canManage={canManage}
+        onPinToggle={optimisticPinToggle}
+        onItemCreated={optimisticItemCreated}
+        onItemUpdated={optimisticItemUpdated}
+        onItemDeleted={optimisticItemDeleted}
+        onPasteCapture={(dateStr) => {
+          activeDateRef.current = dateStr;
+          handlePasteButton(dateStr);
+        }}
+      />
+      <QuickCaptureModal
+        isOpen={captureOpen}
+        workspaceId={activeWorkspace.id}
+        onClose={() => {
+          setCaptureOpen(false);
+          setCaptureDate(undefined);
+        }}
+        onItemCreated={optimisticItemCreated}
+        onItemReconciled={optimisticItemReconciled}
+        onItemCreateError={(tempId) => optimisticItemDeleted(tempId)}
+        prefillCalendarDate={captureDate}
+      />
+    </>
   );
 }

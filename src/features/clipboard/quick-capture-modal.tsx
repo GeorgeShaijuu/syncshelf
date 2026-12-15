@@ -126,9 +126,8 @@ export function QuickCaptureModal({
       setSelectedFile(null);
       setFileClassification(null);
       setError(null);
-    } catch (err) {
-      console.error("Paste error:", err);
-      setError("Clipboard read permission denied. Please paste manually.");
+    } catch {
+      setError("Clipboard read permission denied. Press Ctrl+V / Cmd+V directly in the box below.");
     }
   };
 

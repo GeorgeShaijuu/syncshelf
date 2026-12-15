@@ -162,9 +162,18 @@ export function BoardCanvas({
   // Horizontal mouse wheel navigation across the entire board
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (!boardRef.current) return;
-    // Active lanes and code blocks stop propagation internally.
-    // Anywhere else on the board, mouse wheel smoothly pans horizontally across all lanes!
-    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const absX = Math.abs(e.deltaX);
+    const absY = Math.abs(e.deltaY);
+    const target = e.target as HTMLElement | null;
+    const isOverLane = Boolean(target?.closest(".board-lane-container"));
+
+    // Vertical scroll while hovering over any shelf must only scroll that shelf vertically
+    if (isOverLane && absY >= absX && !e.shiftKey) {
+      return;
+    }
+
+    // Horizontal scroll anywhere (or vertical scroll over empty canvas background) pans shelves horizontally
+    const delta = absX > absY ? e.deltaX : e.deltaY;
     if (delta !== 0) {
       boardRef.current.scrollLeft += delta * 1.35;
     }
@@ -336,8 +345,8 @@ export function BoardCanvas({
         onItemDeleted(tempId);
         reportSyncError(data.error || "Failed to save pasted item.");
       }
-    } catch (err) {
-      console.error("Paste to lane failed:", err);
+    } catch {
+      // Clipboard read permission denied or unavailable: open QuickCaptureModal cleanly
       setQuickCaptureOpen(true);
     }
   };

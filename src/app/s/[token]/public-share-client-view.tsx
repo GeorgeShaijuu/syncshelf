@@ -54,6 +54,7 @@ import { CollaboratorAvatarStack } from "@/features/presence/collaborator-avatar
 import {
   getClientCachedData,
   setClientCachedData,
+  invalidateClientCache,
 } from "@/lib/cache/client-cache";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +75,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
   );
 
   const [loading, setLoading] = React.useState(() => !cachedSnapshot);
+  const [shareVerified, setShareVerified] = React.useState(false);
   const [errorStatus, setErrorStatus] = React.useState<
     "not_found" | "revoked" | "expired" | "unavailable" | "auth_required" | "forbidden" | "error" | null
   >(null);
@@ -89,20 +91,21 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
   );
   const [searchFilter, setSearchFilter] = React.useState("");
 
-  // Persist local cache whenever shareMetadata & items change (excluding temporary items)
+  // Persist local cache only when verified active
   React.useEffect(() => {
-    if (!shareMetadata || errorStatus) return;
+    if (!shareVerified || !shareMetadata || errorStatus) return;
     const stableItems = items.filter((it) => !it.id.startsWith("temp_"));
     setClientCachedData(shareCacheKey, {
       share: shareMetadata,
       items: stableItems,
     });
-  }, [shareCacheKey, shareMetadata, items, errorStatus]);
+  }, [shareCacheKey, shareVerified, shareMetadata, items, errorStatus]);
 
-  // Realtime multiplayer presence for active collaborators
+  // Realtime multiplayer presence (only runs once share link is verified active)
   const { otherCollaborators } = useMultiplayerPresence({
     shareToken: token,
     view: activeTab,
+    enabled: shareVerified && !errorStatus,
   });
 
   // Editor creation modal state
@@ -152,6 +155,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
       if (!cachedSnapshot) {
         setLoading(true);
       }
+      setShareVerified(false);
       setErrorStatus(null);
       try {
         const authHeaders = await getAuthHeaders();
@@ -171,6 +175,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
             mapPublicToInternal(it, data.share.id)
           );
           setItems(mapped);
+          setShareVerified(true);
 
           // If scope is calendar, set activeTab to calendar
           if (data.share.scope === "calendar") {
@@ -178,6 +183,11 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
           }
         } else {
           const errData = await res.json().catch(() => ({}));
+          setShareVerified(false);
+          setShareMetadata(null);
+          setItems([]);
+          invalidateClientCache(shareCacheKey);
+
           if (res.status === 401 || errData.requiresAuth) {
             setErrorStatus("auth_required");
           } else if (res.status === 403) {
@@ -191,6 +201,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
         }
       } catch (err: any) {
         if (!isMounted) return;
+        setShareVerified(false);
         setErrorStatus("error");
         setErrorMessage(err.message || "Network error loading shared content.");
       } finally {
@@ -203,12 +214,12 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
     return () => {
       isMounted = false;
     };
-  }, [token, user, mapPublicToInternal]);
+  }, [token, user?.uid, shareCacheKey, cachedSnapshot, mapPublicToInternal]);
 
   // 2. Real-Time Collaboration via Visibility-Aware Push Stream (Zero background Fluid load)
   const activeShareId = shareMetadata?.id || null;
   React.useEffect(() => {
-    if (!activeShareId || errorStatus) return;
+    if (!shareVerified || !activeShareId || errorStatus) return;
 
     let isSubscribed = true;
     let currentController: AbortController | null = null;
@@ -247,6 +258,10 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
 
           if (checkRes.status === 401 || checkRes.status === 403 || checkRes.status === 410) {
             const errData = await checkRes.json().catch(() => ({}));
+            setShareVerified(false);
+            setShareMetadata(null);
+            setItems([]);
+            invalidateClientCache(shareCacheKey);
             if (checkRes.status === 401) {
               setErrorStatus("auth_required");
             } else if (checkRes.status === 403) {
@@ -287,15 +302,33 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
           lastEventTimeRef.current = Date.now();
         } else if (res.status === 401) {
           const errData = await res.json().catch(() => ({}));
+          setShareVerified(false);
+          setShareMetadata(null);
+          setItems([]);
+          invalidateClientCache(shareCacheKey);
           setErrorStatus("auth_required");
           setErrorMessage(errData.error || "Sign in required to access this shared link.");
         } else if (res.status === 403) {
           const errData = await res.json().catch(() => ({}));
+          setShareVerified(false);
+          setShareMetadata(null);
+          setItems([]);
+          invalidateClientCache(shareCacheKey);
           setErrorStatus("forbidden");
           setErrorMessage(errData.error || "You no longer have access to this shared space.");
-        } else if (res.status === 410) {
+        } else if (res.status === 410 || res.status === 404) {
           const errData = await res.json().catch(() => ({}));
-          setErrorStatus(errData.status === "expired" ? "expired" : "revoked");
+          setShareVerified(false);
+          setShareMetadata(null);
+          setItems([]);
+          invalidateClientCache(shareCacheKey);
+          setErrorStatus(
+            res.status === 404
+              ? "not_found"
+              : errData.status === "expired"
+              ? "expired"
+              : "revoked"
+          );
           setErrorMessage(errData.error || "This share link is no longer active.");
         }
       } catch (err) {
@@ -329,9 +362,21 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
         );
 
         if (!response.ok || !response.body) {
-          if (response.status === 410) {
+          if (response.status === 410 || response.status === 404 || response.status === 401 || response.status === 403) {
             const errData = await response.json().catch(() => ({}));
-            setErrorStatus(errData.status === "expired" ? "expired" : "revoked");
+            setShareVerified(false);
+            setShareMetadata(null);
+            setItems([]);
+            invalidateClientCache(shareCacheKey);
+            if (response.status === 401) {
+              setErrorStatus("auth_required");
+            } else if (response.status === 403) {
+              setErrorStatus("forbidden");
+            } else if (response.status === 404) {
+              setErrorStatus("not_found");
+            } else {
+              setErrorStatus(errData.status === "expired" ? "expired" : "revoked");
+            }
             setErrorMessage(errData.error || "Share link expired or revoked.");
             return;
           }
@@ -374,14 +419,26 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
             if (!isSubscribed) return;
 
             if (event === "share:revoked") {
+              setShareVerified(false);
+              setShareMetadata(null);
+              setItems([]);
+              invalidateClientCache(shareCacheKey);
               setErrorStatus("revoked");
               setErrorMessage(data.message || "This share link has been revoked by the workspace owner.");
               return;
             } else if (event === "share:expired") {
+              setShareVerified(false);
+              setShareMetadata(null);
+              setItems([]);
+              invalidateClientCache(shareCacheKey);
               setErrorStatus("expired");
               setErrorMessage(data.message || "This share link has expired.");
               return;
             } else if (event === "share:access_denied") {
+              setShareVerified(false);
+              setShareMetadata(null);
+              setItems([]);
+              invalidateClientCache(shareCacheKey);
               setErrorStatus(data.requiresAuth ? "auth_required" : "forbidden");
               setErrorMessage(data.error || "Access to this share link changed.");
               return;
@@ -509,7 +566,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
       if (watchdogInterval) clearInterval(watchdogInterval);
       closeActiveStream();
     };
-  }, [activeShareId, errorStatus, token, user?.uid, mapPublicToInternal]);
+  }, [shareVerified, activeShareId, errorStatus, token, user?.uid, mapPublicToInternal]);
 
   // Editor mutation handlers (100% instant optimistic UI + background persistence)
   const canEdit = shareMetadata?.effectivePermission === "editor";

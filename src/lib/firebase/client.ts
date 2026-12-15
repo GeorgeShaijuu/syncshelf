@@ -61,6 +61,7 @@ export function getFirestoreDb(): Firestore | null {
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
+      experimentalAutoDetectLongPolling: true,
     });
   } catch {
     // Fallback if Firestore was already initialized on this app instance (e.g. HMR)

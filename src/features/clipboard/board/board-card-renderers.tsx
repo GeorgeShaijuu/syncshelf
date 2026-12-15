@@ -197,14 +197,23 @@ export function BoardCodeCard({
       {/* Code Text with monospace syntax vibe & dedicated horizontal scroll */}
       <div
         onWheel={(e) => {
-          e.stopPropagation();
           const el = e.currentTarget;
-          if (el.scrollWidth > el.clientWidth) {
-            if (e.shiftKey || Math.abs(e.deltaX) > 0) {
-              el.scrollLeft += (e.deltaX || e.deltaY);
-            } else if (el.scrollHeight <= el.clientHeight) {
-              // Convert standard mouse wheel to horizontal code scroll when no vertical overflow
-              el.scrollLeft += e.deltaY;
+          const absX = Math.abs(e.deltaX);
+          const absY = Math.abs(e.deltaY);
+
+          if ((absX > absY || e.shiftKey) && el.scrollWidth > el.clientWidth) {
+            e.stopPropagation();
+            el.scrollLeft += absX > absY ? e.deltaX : e.deltaY;
+            return;
+          }
+
+          // Only consume vertical scroll when the code snippet itself can scroll further vertically;
+          // otherwise let it bubble up to scroll the Codes shelf vertically.
+          if (absY >= absX && el.scrollHeight > el.clientHeight) {
+            const canScrollDown = e.deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+            const canScrollUp = e.deltaY < 0 && el.scrollTop > 0;
+            if (canScrollDown || canScrollUp) {
+              e.stopPropagation();
             }
           }
         }}
@@ -369,11 +378,15 @@ export function BoardImageCard({
   onDelete,
   onShare,
 }: CardBaseProps) {
-  const [mediaUrl, setMediaUrl] = React.useState<string | null>(null);
+  const [mediaUrl, setMediaUrl] = React.useState<string | null>(item.presignedUrl || null);
   const [loadingMedia, setLoadingMedia] = React.useState(false);
   const timeStr = getRelativeTimeString(item.createdAt);
 
   React.useEffect(() => {
+    if (item.presignedUrl) {
+      setMediaUrl(item.presignedUrl);
+      return;
+    }
     let isMounted = true;
     if (item.objectKey && !mediaUrl) {
       setLoadingMedia(true);
@@ -389,7 +402,7 @@ export function BoardImageCard({
     return () => {
       isMounted = false;
     };
-  }, [item.id, item.objectKey, item.workspaceId, mediaUrl]);
+  }, [item.id, item.objectKey, item.workspaceId, item.presignedUrl, mediaUrl]);
 
   return (
     <div
@@ -473,7 +486,7 @@ export function BoardAudioCard({
   onShare,
 }: CardBaseProps) {
   const [isPlaying, setIsPlaying] = React.useState(false);
-  const [mediaUrl, setMediaUrl] = React.useState<string | null>(null);
+  const [mediaUrl, setMediaUrl] = React.useState<string | null>(item.presignedUrl || null);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
   const timeStr = getRelativeTimeString(item.createdAt);
 
@@ -615,7 +628,7 @@ export function BoardVideoCard({
   onDelete,
   onShare,
 }: CardBaseProps) {
-  const [mediaUrl, setMediaUrl] = React.useState<string | null>(null);
+  const [mediaUrl, setMediaUrl] = React.useState<string | null>(item.presignedUrl || null);
   const [isPlaying, setIsPlaying] = React.useState(false);
   const timeStr = getRelativeTimeString(item.createdAt);
 

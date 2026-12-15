@@ -114,6 +114,8 @@ export function BoardLane({
   onBatchPin,
   onMaximiseLane,
 }: BoardLaneProps) {
+  const scrollAreaRef = React.useRef<HTMLDivElement | null>(null);
+
   const renderCard = (item: ClipboardItem) => {
     switch (lane.id) {
       case "code":
@@ -202,6 +204,19 @@ export function BoardLane({
         e.stopPropagation();
         if (onSelectLane) onSelectLane(lane.id);
       }}
+      onWheel={(e) => {
+        const absX = Math.abs(e.deltaX);
+        const absY = Math.abs(e.deltaY);
+        // When hovering over a shelf and scrolling vertically (without Shift),
+        // scroll ONLY this hovered shelf vertically instead of panning the whiteboard horizontally.
+        if (absY >= absX && absY > 0 && !e.shiftKey) {
+          e.stopPropagation();
+          const target = e.target as HTMLElement | null;
+          if (!target?.closest(".lane-cards-scroll") && scrollAreaRef.current) {
+            scrollAreaRef.current.scrollTop += e.deltaY;
+          }
+        }
+      }}
       className={cn(
         "board-lane-container flex flex-col w-[280px] sm:w-[305px] md:w-[325px] lg:w-[340px] xl:w-[355px] shrink-0 h-full rounded-3xl bg-[#F2ECE3]/80 border p-3 select-none shadow-[inset_0_2px_4px_rgba(0,0,0,0.025),0_1px_2px_rgba(255,255,255,0.7)] transition-all cursor-default",
         isActiveLane
@@ -247,13 +262,8 @@ export function BoardLane({
 
       {/* Lane Cards Scrollable Area */}
       <div
-        onWheel={(e) => {
-          // If this lane is selected or user holds Shift/Ctrl/Alt, scroll cards vertically
-          if (isActiveLane || e.shiftKey || e.ctrlKey || e.altKey) {
-            e.stopPropagation();
-          }
-        }}
-        className="lane-cards-scroll flex-1 overflow-y-auto space-y-3 pr-0.5 pb-2 scrollbar-thin scroll-smooth"
+        ref={scrollAreaRef}
+        className="lane-cards-scroll flex-1 overflow-y-auto overscroll-y-contain space-y-3 pr-0.5 pb-2 scrollbar-thin"
       >
         {items.length === 0 ? (
           <div className="h-44 flex flex-col items-center justify-center p-4 text-center rounded-2xl border border-dashed border-[#DDD6C8] text-[#77736D]/70 bg-[#FFFEFB]/40">

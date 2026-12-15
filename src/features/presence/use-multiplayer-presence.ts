@@ -23,6 +23,11 @@ export function useMultiplayerPresence({
   const { user } = useAuth();
   const [collaborators, setCollaborators] = React.useState<CollaboratorPresence[]>([]);
   const collaboratorCountRef = React.useRef(0);
+  const stoppedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    stoppedRef.current = false;
+  }, [workspaceId, shareToken, enabled]);
 
   // Stable anonymous client ID for capability-link viewers without accounts
   const anonIdRef = React.useRef<string>("");
@@ -38,7 +43,7 @@ export function useMultiplayerPresence({
   }, []);
 
   const sendPing = React.useCallback(async () => {
-    if (!enabled || (!workspaceId && !shareToken)) return;
+    if (!enabled || stoppedRef.current || (!workspaceId && !shareToken)) return;
 
     try {
       const authHeaders = await getAuthHeaders();
@@ -58,6 +63,12 @@ export function useMultiplayerPresence({
           anonId: anonIdRef.current,
         }),
       });
+
+      if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410) {
+        stoppedRef.current = true;
+        setCollaborators([]);
+        return;
+      }
 
       if (res.ok) {
         const data = await res.json();
@@ -87,12 +98,13 @@ export function useMultiplayerPresence({
     let isMounted = true;
 
     const scheduleNext = () => {
-      if (!isMounted || document.visibilityState === "hidden") return;
+      if (!isMounted || stoppedRef.current || document.visibilityState === "hidden") return;
       const delayMs = collaboratorCountRef.current > 0 ? 30000 : 90000;
       timer = setTimeout(runPing, delayMs);
     };
 
     const runPing = async () => {
+      if (stoppedRef.current) return;
       if (document.visibilityState === "visible") {
         await sendPing();
       }
