@@ -151,13 +151,30 @@ export async function verifyShareAccess({
   }
   const workspaceData = wsDoc.data()!;
 
-  // 6. Check existing workspace membership role if authenticated
+  // 6. Check existing workspace membership role & explicit scoped collaborator role if authenticated
   let memberRole: string | null = null;
+  let explicitCollabRole: SharePermission | null = null;
   if (reqUserUid) {
     memberRole = await getWorkspaceMemberRole(adminDb, workspaceId, reqUserUid);
+    try {
+      const collabDoc = await adminDb
+        .collection("workspaces")
+        .doc(workspaceId)
+        .collection("sharedCollaborators")
+        ?.doc?.(reqUserUid)
+        ?.get?.();
+      if (collabDoc?.exists) {
+        const cData = collabDoc.data();
+        if (cData?.status === "active" && cData?.explicitRole === true) {
+          explicitCollabRole = cData.role === "editor" ? "editor" : "viewer";
+        }
+      }
+    } catch {
+      // Ignore if sharedCollaborators subcollection is unavailable in unit mocks
+    }
   }
 
-  // 7. Calculate base permission according to accessMode + per-person invitedRecipients
+  // 7. Calculate base permission according to accessMode + per-person invitedRecipients + explicit collaborator override
   const accessMode: ShareAccessMode = shareData.accessMode || "public";
   const defaultPermission: SharePermission = shareData.defaultPermission || "viewer";
   let effectivePermission: SharePermission = "viewer";
@@ -171,9 +188,13 @@ export async function verifyShareAccess({
 
   if (accessMode === "public") {
     // Anyone with link can view anonymously or signed-in.
-    // Anyone specified as "editor" in invitedRecipients OR anyone signed-in when allowPublicEditing is enabled can edit.
+    // Explicit per-user role (invitedRecipient or explicitCollabRole) overrides default public permission.
     if (reqUserUid) {
-      if (invitedRecipient?.permission === "editor" || shareData.allowPublicEditing) {
+      if (invitedRecipient) {
+        effectivePermission = invitedRecipient.permission;
+      } else if (explicitCollabRole) {
+        effectivePermission = explicitCollabRole;
+      } else if (shareData.allowPublicEditing) {
         effectivePermission = "editor";
       } else {
         effectivePermission = "viewer";
@@ -190,7 +211,8 @@ export async function verifyShareAccess({
         error: "Sign in required to access this shared link",
       };
     }
-    effectivePermission = invitedRecipient?.permission || defaultPermission;
+    effectivePermission =
+      invitedRecipient?.permission || explicitCollabRole || defaultPermission;
   } else if (accessMode === "specific_people") {
     if (!reqUserUid) {
       return {
@@ -201,7 +223,7 @@ export async function verifyShareAccess({
       };
     }
 
-    if (!invitedRecipient && !memberRole) {
+    if (!invitedRecipient && !memberRole && !explicitCollabRole) {
       return {
         authorized: false,
         status: 403,
@@ -210,7 +232,9 @@ export async function verifyShareAccess({
     }
 
     effectivePermission =
-      invitedRecipient?.permission || (memberRole === "editor" ? "editor" : "viewer");
+      invitedRecipient?.permission ||
+      explicitCollabRole ||
+      (memberRole === "editor" ? "editor" : "viewer");
   }
 
   // 8. Enforce Workspace Membership Precedence

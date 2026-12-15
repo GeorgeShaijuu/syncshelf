@@ -323,9 +323,10 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
         {activeWorkspace && (
           <button
             type="button"
-            onClick={() => setShareModalOpen(true)}
+            onClick={() => setShareModalOpen((prev) => !prev)}
             title="Share workspace and manage access"
             aria-label="Share workspace"
+            aria-expanded={shareModalOpen}
             className="clay-btn-primary flex items-center gap-1.5 h-9 px-4 text-xs font-bold active:scale-95 transition-all cursor-pointer shrink-0"
           >
             <Share2 className="h-3.5 w-3.5 stroke-[2.2]" />

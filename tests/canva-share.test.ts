@@ -422,4 +422,82 @@ describe("Canva-Style Unified Share System", () => {
     );
     expect(patchRes.status).toBe(403);
   });
+
+  it("persists viewer-to-editor promotion for shared collaborators even when allowPublicEditing is false", async () => {
+    const mockDb = createInMemoryFirestore();
+    await mockDb.collection("workspaces").doc("ws_george").set({
+      name: "Design Hub",
+      ownerUid: ownerUser.uid,
+    });
+    await mockDb
+      .collection("workspaces")
+      .doc("ws_george")
+      .collection("sharedCollaborators")
+      .doc("collab_uid_1")
+      .set({
+        uid: "collab_uid_1",
+        email: "collab1@team.com",
+        displayName: "Collab One",
+        role: "viewer",
+        source: "public_link_edit",
+        status: "active",
+      });
+
+    vi.spyOn(adminModule, "getAdminDb").mockReturnValue(mockDb as any);
+    vi.spyOn(tokenModule, "verifyAuthToken").mockResolvedValue(ownerUser);
+    vi.spyOn(permModule, "getWorkspaceMemberRole").mockImplementation(
+      async (_db: any, _ws: string, uid: string) => (uid === ownerUser.uid ? "owner" : null)
+    );
+
+    // Initialize canonical share with public accessMode + allowPublicEditing: false
+    const initRes = await getCanonicalShare(
+      new NextRequest("https://www.syncshelf.tech/api/workspaces/ws_george/share", {
+        headers: { authorization: "Bearer owner" },
+      }),
+      { params: Promise.resolve({ workspaceId: "ws_george" }) }
+    );
+    const initJson = await initRes.json();
+    const token = initJson.share.url.split("/s/")[1];
+
+    // Promote viewer -> editor
+    const promoRes = await patchCanonicalShare(
+      new NextRequest("https://www.syncshelf.tech/api/workspaces/ws_george/share", {
+        method: "PATCH",
+        headers: { authorization: "Bearer owner" },
+        body: JSON.stringify({
+          updateMemberRole: { uid: "collab_uid_1", role: "editor" },
+        }),
+      }),
+      { params: Promise.resolve({ workspaceId: "ws_george" }) }
+    );
+    expect(promoRes.status).toBe(200);
+    const promoJson = await promoRes.json();
+    const promoted = promoJson.people.find((p: any) => p.uid === "collab_uid_1");
+    expect(promoted).toBeDefined();
+    expect(promoted.role).toBe("editor");
+
+    // Verify GET persists "editor"
+    const getAfterRes = await getCanonicalShare(
+      new NextRequest("https://www.syncshelf.tech/api/workspaces/ws_george/share", {
+        headers: { authorization: "Bearer owner" },
+      }),
+      { params: Promise.resolve({ workspaceId: "ws_george" }) }
+    );
+    const getAfterJson = await getAfterRes.json();
+    expect(
+      getAfterJson.people.find((p: any) => p.uid === "collab_uid_1")?.role
+    ).toBe("editor");
+
+    // Verify share access check grants "editor"
+    const accessCheck = await verifyShareAccess({
+      token,
+      reqUserUid: "collab_uid_1",
+      reqUserEmail: "collab1@team.com",
+      requiredPermission: "editor",
+    });
+    expect(accessCheck.authorized).toBe(true);
+    if (accessCheck.authorized) {
+      expect(accessCheck.effectivePermission).toBe("editor");
+    }
+  });
 });

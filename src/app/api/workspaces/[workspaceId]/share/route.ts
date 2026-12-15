@@ -286,11 +286,15 @@ async function buildShareResponse(
     if (email) seenEmails.add(email);
     seenUids.add(uid);
 
-    // If public editing was turned off and they aren't invited as editor, skip or reflect viewer
-    const effectiveCollabRole: SharePermission =
-      shareData?.accessMode === "public" && shareData?.allowPublicEditing
+    // Honor explicit per-user role assigned by owner; otherwise derive from public editing setting
+    const hasExplicitRole = Boolean(data.explicitRole);
+    const effectiveCollabRole: SharePermission = hasExplicitRole
+      ? data.role === "editor"
         ? "editor"
-        : "viewer";
+        : "viewer"
+      : shareData?.accessMode === "public" && shareData?.allowPublicEditing && data.role === "editor"
+      ? "editor"
+      : "viewer";
 
     people.push({
       id: `collab_${uid}`,
@@ -298,7 +302,7 @@ async function buildShareResponse(
       email,
       displayName: data.displayName || "Shared Collaborator",
       avatarUrl: data.avatarUrl || null,
-      role: data.role === "editor" ? effectiveCollabRole : "viewer",
+      role: effectiveCollabRole,
       source: "public_link",
       joined: true,
     });
@@ -582,7 +586,11 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       // Sync sharedCollaborators if already joined via email
       const collabSnap = await wsRef.collection("sharedCollaborators").where("email", "==", email).get();
       for (const cDoc of collabSnap.docs) {
-        await cDoc.ref.update({ role: addRecipient.permission, status: "active" });
+        await cDoc.ref.update({
+          role: addRecipient.permission,
+          explicitRole: true,
+          status: "active",
+        });
       }
     }
 
@@ -618,7 +626,11 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
       const collabSnap = await wsRef.collection("sharedCollaborators").where("email", "==", email).get();
       for (const cDoc of collabSnap.docs) {
-        await cDoc.ref.update({ role: updateRecipient.permission });
+        await cDoc.ref.update({
+          role: updateRecipient.permission,
+          explicitRole: true,
+          status: "active",
+        });
       }
     }
 
@@ -637,8 +649,13 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     if (updateMemberRole && updateMemberRole.uid !== wsData.ownerUid) {
       const memberRef = wsRef.collection("members").doc(updateMemberRole.uid);
       const mSnap = await memberRef.get();
+      let resolvedEmail: string | undefined;
+
       if (mSnap.exists) {
         const mEmail = mSnap.data()?.email;
+        if (typeof mEmail === "string" && mEmail.trim()) {
+          resolvedEmail = mEmail.toLowerCase().trim();
+        }
         await memberRef.update({ role: updateMemberRole.role, updatedAt: FieldValue.serverTimestamp() });
         await adminDb
           .collection("users")
@@ -646,20 +663,35 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
           .collection("workspaceMemberships")
           .doc(workspaceId)
           .set({ role: updateMemberRole.role, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-
-        if (typeof mEmail === "string" && mEmail.trim()) {
-          const cleanM = mEmail.toLowerCase().trim();
-          const rIdx = recipients.findIndex((r) => r.email.toLowerCase().trim() === cleanM);
-          if (rIdx >= 0) {
-            recipients[rIdx] = { ...recipients[rIdx], permission: updateMemberRole.role };
-            updates.invitedRecipients = recipients;
-          }
-        }
       }
+
       const collabRef = wsRef.collection("sharedCollaborators").doc(updateMemberRole.uid);
       const cSnap = await collabRef.get();
       if (cSnap.exists) {
-        await collabRef.update({ role: updateMemberRole.role });
+        const cEmail = cSnap.data()?.email;
+        if (!resolvedEmail && typeof cEmail === "string" && cEmail.trim()) {
+          resolvedEmail = cEmail.toLowerCase().trim();
+        }
+        await collabRef.update({
+          role: updateMemberRole.role,
+          explicitRole: true,
+          status: "active",
+        });
+      }
+
+      if (resolvedEmail) {
+        const rIdx = recipients.findIndex((r) => r.email.toLowerCase().trim() === resolvedEmail);
+        if (rIdx >= 0) {
+          recipients[rIdx] = { ...recipients[rIdx], permission: updateMemberRole.role };
+          updates.invitedRecipients = recipients;
+        } else if (cSnap.exists) {
+          recipients.push({
+            email: resolvedEmail,
+            permission: updateMemberRole.role,
+            addedAt: new Date().toISOString(),
+          });
+          updates.invitedRecipients = recipients;
+        }
       }
       // Keep recentSpaces / recentShares permission in sync
       Promise.all([
