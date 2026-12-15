@@ -12,6 +12,7 @@ interface InvitesListProps {
   invites: PublicWorkspaceInvite[];
   isOwner: boolean;
   onInviteRevoked: (inviteId: string) => void;
+  onInviteRevokeRollback?: (inviteId: string) => void;
 }
 
 export function InvitesList({
@@ -19,6 +20,7 @@ export function InvitesList({
   invites,
   isOwner,
   onInviteRevoked,
+  onInviteRevokeRollback,
 }: InvitesListProps) {
   const [revokingId, setRevokingId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -28,8 +30,9 @@ export function InvitesList({
       return;
     }
 
-    setRevokingId(inviteId);
     setError(null);
+    onInviteRevoked(inviteId);
+    setRevokingId(inviteId);
 
     try {
       const headers = await getAuthHeaders();
@@ -38,13 +41,14 @@ export function InvitesList({
         headers,
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || "Failed to revoke invitation");
       }
-
-      onInviteRevoked(inviteId);
     } catch (err: any) {
+      if (onInviteRevokeRollback) {
+        onInviteRevokeRollback(inviteId);
+      }
       setError(err.message || "Failed to revoke invitation");
     } finally {
       setRevokingId(null);

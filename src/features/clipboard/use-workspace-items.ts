@@ -16,6 +16,10 @@ import { useAuth } from "@/features/auth/auth-context";
 import { useWorkspace, Workspace } from "@/features/workspaces/workspace-context";
 import { getAuthHeaders } from "@/features/auth/auth-helpers";
 import { ClipboardItem, ClipboardItemType } from "@/lib/validation/item";
+import {
+  getClientCachedData,
+  setClientCachedData,
+} from "@/lib/cache/client-cache";
 
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline" | "error";
 export type FilterType =
@@ -50,6 +54,7 @@ export interface UseWorkspaceItemsResult {
   refresh: (opts?: { silent?: boolean }) => Promise<void>;
   optimisticPinToggle: (item: ClipboardItem) => Promise<void>;
   optimisticItemCreated: (newItem: ClipboardItem) => void;
+  optimisticItemReconciled: (tempId: string, realItem: ClipboardItem) => void;
   optimisticItemUpdated: (updatedItem: ClipboardItem) => void;
   optimisticItemDeleted: (deletedId: string) => void;
 }
@@ -87,10 +92,17 @@ export function docToClipboardItem(docId: string, data: any, workspaceId: string
     language: data.language || undefined,
     calendarDate: data.calendarDate || undefined,
     originalFileName: data.originalFileName || undefined,
-    objectKey: data.objectKey || undefined,
+    fileName: data.fileName || data.originalFileName || undefined,
+    objectKey: data.objectKey || data.r2ObjectKey || undefined,
     mimeType: data.mimeType || undefined,
     sizeBytes: typeof data.sizeBytes === "number" ? data.sizeBytes : undefined,
     createdBy: data.createdBy || "",
+    createdByUid: data.createdByUid || data.createdBy || undefined,
+    createdByDisplayName: data.createdByDisplayName || undefined,
+    createdByAvatarUrl: data.createdByAvatarUrl || undefined,
+    updatedByUid: data.updatedByUid || undefined,
+    updatedByDisplayName: data.updatedByDisplayName || undefined,
+    updatedByAvatarUrl: data.updatedByAvatarUrl || undefined,
     createdAt: parseTimestampToISO(data.createdAt),
     updatedAt: parseTimestampToISO(data.updatedAt),
     isPinned: Boolean(data.isPinned),
@@ -168,13 +180,33 @@ export function useWorkspaceItems({
   const lastConfirmedServerSyncRef = React.useRef<number>(Date.now());
   const connectionStateRef = React.useRef(connectionState);
   connectionStateRef.current = connectionState;
+  const pendingDeletedIdsRef = React.useRef<Set<string>>(new Set());
 
-  // Clear paginated items and reset cursor when filterType changes
+  // Clear paginated items and reset cursor when filterType changes;
+  // Hydrate immediately from persistent local cache for zero-flicker instant render.
+  const itemsCacheKey = workspaceId ? `ws_items_${workspaceId}_${filterType}` : "";
   React.useEffect(() => {
     setPaginatedMap(new Map());
     setNextCursor(null);
     setHasMore(true);
-  }, [filterType, workspaceId]);
+
+    if (itemsCacheKey) {
+      const cached = getClientCachedData<ClipboardItem[]>(itemsCacheKey, 5 * 60 * 1000);
+      if (cached && cached.length > 0) {
+        const cachedMap = new Map<string, ClipboardItem>();
+        for (const item of cached) {
+          cachedMap.set(item.id, item);
+        }
+        setRealtimeMap(cachedMap);
+        setLoading(false);
+      } else {
+        setRealtimeMap(new Map());
+        setLoading(true);
+      }
+    } else {
+      setRealtimeMap(new Map());
+    }
+  }, [filterType, workspaceId, itemsCacheKey]);
 
   // Full Refresh Trigger
   const refresh = React.useCallback(
@@ -353,26 +385,46 @@ export function useWorkspaceItems({
 
         const currentRealtimeMap = new Map<string, ClipboardItem>();
         const incomingDocs = snapshot.docs;
+        const incomingIds = new Set<string>();
 
         for (const doc of incomingDocs) {
+          incomingIds.add(doc.id);
+          if (pendingDeletedIdsRef.current.has(doc.id)) {
+            continue;
+          }
           currentRealtimeMap.set(
             doc.id,
             docToClipboardItem(doc.id, doc.data(), workspaceId)
           );
         }
 
+        // Clear any pendingDeletedIds that Firestore has now confirmed deleted
+        for (const pendingId of Array.from(pendingDeletedIdsRef.current)) {
+          if (!incomingIds.has(pendingId)) {
+            pendingDeletedIdsRef.current.delete(pendingId);
+          }
+        }
+
         // Horizon Cutoff Calculation:
         // Distinguish between items truly deleted vs pushed out of top-N window
         const previousRealtime = realtimeMapRef.current;
-        if (previousRealtime.size > 0 && incomingDocs.length > 0) {
-          const oldestInSnapshot = incomingDocs[incomingDocs.length - 1].data();
-          const cutoffTime = oldestInSnapshot.createdAt
+        if (previousRealtime.size > 0) {
+          const oldestInSnapshot =
+            incomingDocs.length > 0 ? incomingDocs[incomingDocs.length - 1].data() : null;
+          const cutoffTime = oldestInSnapshot?.createdAt
             ? new Date(parseTimestampToISO(oldestInSnapshot.createdAt)).getTime()
             : 0;
 
           // Check previous realtime items that are no longer in incoming snapshot
           for (const [prevId, prevItem] of previousRealtime) {
-            if (!currentRealtimeMap.has(prevId)) {
+            if (prevId.startsWith("temp_")) {
+              currentRealtimeMap.set(prevId, prevItem);
+              continue;
+            }
+            if (pendingDeletedIdsRef.current.has(prevId)) {
+              continue;
+            }
+            if (!currentRealtimeMap.has(prevId) && incomingDocs.length > 0) {
               const itemTime = new Date(prevItem.createdAt).getTime();
               if (incomingDocs.length >= pageSize && itemTime <= cutoffTime) {
                 // Item dropped below the limit window into older items
@@ -625,12 +677,29 @@ export function useWorkspaceItems({
   const optimisticItemCreated = React.useCallback((rawItem: any) => {
     const newItem: ClipboardItem = rawItem?.item || rawItem;
     if (!newItem || !newItem.id) return;
+    pendingDeletedIdsRef.current.delete(newItem.id);
     setRealtimeMap((prev) => {
       const next = new Map(prev);
       next.set(newItem.id, newItem);
       return next;
     });
   }, []);
+
+  // Reconcile optimistic temp ID with server-assigned ID
+  const optimisticItemReconciled = React.useCallback(
+    (tempId: string, rawItem: any) => {
+      const realItem: ClipboardItem = rawItem?.item || rawItem;
+      if (!realItem || !realItem.id) return;
+      pendingDeletedIdsRef.current.delete(realItem.id);
+      setRealtimeMap((prev) => {
+        const next = new Map(prev);
+        next.delete(tempId);
+        next.set(realItem.id, realItem);
+        return next;
+      });
+    },
+    []
+  );
 
   // Optimistic Item Updated
   const optimisticItemUpdated = React.useCallback((updatedItem: ClipboardItem) => {
@@ -654,6 +723,13 @@ export function useWorkspaceItems({
 
   // Optimistic Item Deleted
   const optimisticItemDeleted = React.useCallback((deletedId: string) => {
+    if (!deletedId.startsWith("temp_")) {
+      pendingDeletedIdsRef.current.add(deletedId);
+      // Safety TTL so a failed delete without explicit rollback never hides an existing doc forever
+      setTimeout(() => {
+        pendingDeletedIdsRef.current.delete(deletedId);
+      }, 15000);
+    }
     setRealtimeMap((prev) => {
       if (prev.has(deletedId)) {
         const next = new Map(prev);
@@ -672,6 +748,13 @@ export function useWorkspaceItems({
     });
   }, []);
 
+  // Persist merged items to local cache whenever items change (for instant page transitions/reload)
+  React.useEffect(() => {
+    if (!itemsCacheKey || loading) return;
+    const stableItems = mergedItems.filter((it) => !it.id.startsWith("temp_")).slice(0, pageSize);
+    setClientCachedData(itemsCacheKey, stableItems);
+  }, [itemsCacheKey, mergedItems, loading, pageSize]);
+
   return {
     items: filteredItems,
     loading,
@@ -686,6 +769,7 @@ export function useWorkspaceItems({
     refresh,
     optimisticPinToggle,
     optimisticItemCreated,
+    optimisticItemReconciled,
     optimisticItemUpdated,
     optimisticItemDeleted,
   };

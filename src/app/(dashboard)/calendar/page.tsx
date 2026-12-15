@@ -28,12 +28,71 @@ export default function CalendarPage() {
     loading,
     optimisticPinToggle,
     optimisticItemCreated,
+    optimisticItemReconciled,
     optimisticItemUpdated,
     optimisticItemDeleted,
   } = useWorkspaceItemsContext();
 
   // Track currently active calendar date in a ref for global keyboard paste
   const activeDateRef = React.useRef<string>(formatLocalDateString(new Date()));
+
+  const saveDetectedTextOptimistically = React.useCallback(
+    async (
+      detected: ReturnType<typeof detectContent>,
+      targetDate: string
+    ) => {
+      if (!activeWorkspace) return;
+      const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const nowIso = new Date().toISOString();
+      optimisticItemCreated({
+        id: tempId,
+        workspaceId: activeWorkspace.id,
+        type: detected.type,
+        title: detected.title,
+        content: detected.content,
+        language: detected.language,
+        calendarDate: targetDate,
+        createdBy: "me",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        isPinned: false,
+        tags: [],
+        contentLength: detected.content.length,
+      });
+
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch(`/api/workspaces/${activeWorkspace.id}/items`, {
+          method: "POST",
+          headers: {
+            ...headers,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            type: detected.type,
+            title: detected.title,
+            content: detected.content,
+            language: detected.language,
+            calendarDate: targetDate,
+            isPinned: false,
+            tags: [],
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const savedItem: ClipboardItem = data.item || data;
+          optimisticItemReconciled(tempId, savedItem);
+        } else {
+          optimisticItemDeleted(tempId);
+        }
+      } catch (err) {
+        console.error("Calendar paste save failed:", err);
+        optimisticItemDeleted(tempId);
+      }
+    },
+    [activeWorkspace, optimisticItemCreated, optimisticItemReconciled, optimisticItemDeleted]
+  );
 
   // Universal Paste Handler: Ctrl+V / Cmd+V on Calendar saves to active date
   useGlobalPasteCapture({
@@ -57,34 +116,7 @@ export default function CalendarPage() {
           }
         }
       } else if (payload.kind === "content") {
-        const detected = payload.content;
-        try {
-          const headers = await getAuthHeaders();
-          const res = await fetch(`/api/workspaces/${activeWorkspace.id}/items`, {
-            method: "POST",
-            headers: {
-              ...headers,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              type: detected.type,
-              title: detected.title,
-              content: detected.content,
-              language: detected.language,
-              calendarDate: targetDate,
-              isPinned: false,
-              tags: [],
-            }),
-          });
-
-          const data = await res.json();
-          if (res.ok) {
-            const savedItem: ClipboardItem = data.item || data;
-            optimisticItemCreated(savedItem);
-          }
-        } catch (err) {
-          console.error("Calendar paste save failed:", err);
-        }
+        await saveDetectedTextOptimistically(payload.content, targetDate);
       }
     },
     enabled: canManage,
@@ -98,29 +130,7 @@ export default function CalendarPage() {
       if (!text || !text.trim()) return;
 
       const detected = detectContent(text);
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/workspaces/${activeWorkspace.id}/items`, {
-        method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          type: detected.type,
-          title: detected.title,
-          content: detected.content,
-          language: detected.language,
-          calendarDate: targetDateString,
-          isPinned: false,
-          tags: [],
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok) {
-        const savedItem: ClipboardItem = data.item || data;
-        optimisticItemCreated(savedItem);
-      }
+      await saveDetectedTextOptimistically(detected, targetDateString);
     } catch (err) {
       console.error("Paste button failed:", err);
     }
@@ -154,6 +164,7 @@ export default function CalendarPage() {
       loading={loading}
       canManage={canManage}
       onPinToggle={optimisticPinToggle}
+      onItemCreated={optimisticItemCreated}
       onItemUpdated={optimisticItemUpdated}
       onItemDeleted={optimisticItemDeleted}
       onPasteCapture={(dateStr) => {

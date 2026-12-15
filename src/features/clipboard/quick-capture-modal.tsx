@@ -39,6 +39,8 @@ interface QuickCaptureModalProps {
   workspaceId?: string;
   onClose: () => void;
   onItemCreated: (item: ClipboardItem) => void;
+  onItemReconciled?: (tempId: string, realItem: ClipboardItem) => void;
+  onItemCreateError?: (tempId: string, error: string) => void;
   customCreateUrl?: string;
   prefillCalendarDate?: string;
 }
@@ -48,6 +50,8 @@ export function QuickCaptureModal({
   workspaceId,
   onClose,
   onItemCreated,
+  onItemReconciled,
+  onItemCreateError,
   customCreateUrl,
   prefillCalendarDate,
 }: QuickCaptureModalProps) {
@@ -214,45 +218,78 @@ export function QuickCaptureModal({
       return;
     }
 
-    // Otherwise text/code/link flow
+    // Otherwise text/code/link flow — instant optimistic add + background DB persistence
     if (!content.trim()) {
       setError("Please provide content to save or choose a file.");
       setLoading(false);
       return;
     }
 
-    try {
-      const headers = await getAuthHeaders();
-      const endpoint = customCreateUrl || `/api/workspaces/${workspaceId}/items`;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          type: detectedType,
-          title: title.trim(),
-          content: content.trim(),
-          language: detectedType === "code" ? detectedLanguage : undefined,
-          tags,
-          isPinned,
-          calendarDate: prefillCalendarDate || undefined,
-        }),
-      });
+    const trimmedTitle = title.trim();
+    const trimmedContent = content.trim();
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const nowIso = new Date().toISOString();
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to save item.");
+    const optimisticItem: ClipboardItem = {
+      id: tempId,
+      workspaceId: workspaceId || "",
+      type: detectedType,
+      title: trimmedTitle,
+      content: trimmedContent,
+      language: detectedType === "code" ? detectedLanguage : undefined,
+      calendarDate: prefillCalendarDate || undefined,
+      createdBy: "me",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      isPinned,
+      tags,
+      contentLength: trimmedContent.length,
+    };
+
+    onItemCreated(optimisticItem);
+    setLoading(false);
+    onClose();
+
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        const endpoint = customCreateUrl || `/api/workspaces/${workspaceId}/items`;
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            ...headers,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            type: detectedType,
+            title: trimmedTitle,
+            content: trimmedContent,
+            language: detectedType === "code" ? detectedLanguage : undefined,
+            tags,
+            isPinned,
+            calendarDate: prefillCalendarDate || undefined,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to save item.");
+        }
+
+        const savedItem: ClipboardItem = data.item || data;
+        if (onItemReconciled) {
+          onItemReconciled(tempId, savedItem);
+        } else {
+          onItemCreated(savedItem);
+        }
+      } catch (err: any) {
+        const message = err?.message || "Failed to create item.";
+        console.error("[SyncShelf] Create persistence error, rolling back:", message);
+        if (onItemCreateError) {
+          onItemCreateError(tempId, message);
+        }
       }
-
-      onItemCreated(data.item || data);
-      onClose();
-    } catch (err: any) {
-      setError(err.message || "Failed to create item.");
-    } finally {
-      setLoading(false);
-    }
+    })();
   };
 
   const renderTypePill = () => {

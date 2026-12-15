@@ -21,6 +21,7 @@ interface MembersTableProps {
   isOwner: boolean;
   onMemberUpdated: (member: WorkspaceMemberInfo) => void;
   onMemberRemoved: (uid: string) => void;
+  onMemberRollback?: (previousMember: WorkspaceMemberInfo) => void;
 }
 
 export function MembersTable({
@@ -29,14 +30,23 @@ export function MembersTable({
   isOwner,
   onMemberUpdated,
   onMemberRemoved,
+  onMemberRollback,
 }: MembersTableProps) {
   const [updatingUid, setUpdatingUid] = React.useState<string | null>(null);
   const [deletingUid, setDeletingUid] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   const handleRoleChange = async (uid: string, newRole: "editor" | "viewer") => {
-    setUpdatingUid(uid);
+    const existing = members.find((m) => m.uid === uid);
+    if (!existing) return;
+
     setError(null);
+    // 1. Instant optimistic role update on doer's screen
+    onMemberUpdated({
+      ...existing,
+      role: newRole,
+    });
+    setUpdatingUid(uid);
 
     try {
       const headers = await getAuthHeaders();
@@ -49,19 +59,17 @@ export function MembersTable({
         body: JSON.stringify({ role: newRole }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || "Failed to update role");
       }
-
-      const existing = members.find((m) => m.uid === uid);
-      if (existing) {
-        onMemberUpdated({
-          ...existing,
-          role: newRole,
-        });
-      }
     } catch (err: any) {
+      // Rollback on failure
+      if (onMemberRollback) {
+        onMemberRollback(existing);
+      } else {
+        onMemberUpdated(existing);
+      }
       setError(err.message || "Failed to update member role");
     } finally {
       setUpdatingUid(null);
@@ -73,8 +81,10 @@ export function MembersTable({
       return;
     }
 
-    setDeletingUid(member.uid);
     setError(null);
+    // 1. Instant optimistic removal on doer's screen
+    onMemberRemoved(member.uid);
+    setDeletingUid(member.uid);
 
     try {
       const headers = await getAuthHeaders();
@@ -83,13 +93,14 @@ export function MembersTable({
         headers,
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || "Failed to remove member");
       }
-
-      onMemberRemoved(member.uid);
     } catch (err: any) {
+      if (onMemberRollback) {
+        onMemberRollback(member);
+      }
       setError(err.message || "Failed to remove member");
     } finally {
       setDeletingUid(null);

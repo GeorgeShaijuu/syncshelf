@@ -1,6 +1,12 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import { getAuth, type Auth } from "firebase/auth";
-import { getFirestore, type Firestore } from "firebase/firestore";
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from "firebase/firestore";
 import { getClientEnv, hasFirebaseClientConfig } from "@/lib/env";
 
 let firebaseApp: FirebaseApp | null = null;
@@ -49,6 +55,16 @@ export function getFirestoreDb(): Firestore | null {
   if (firestoreDb) return firestoreDb;
   const app = getFirebaseClientApp();
   if (!app) return null;
-  firestoreDb = getFirestore(app);
+
+  try {
+    firestoreDb = initializeFirestore(app, {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    });
+  } catch {
+    // Fallback if Firestore was already initialized on this app instance (e.g. HMR)
+    firestoreDb = getFirestore(app);
+  }
   return firestoreDb;
 }

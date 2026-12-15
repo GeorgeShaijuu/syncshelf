@@ -20,9 +20,14 @@ import {
   Edit3,
   Eye,
 } from "lucide-react";
-import { Workspace } from "@/features/workspaces/workspace-context";
+import { Workspace, useWorkspace } from "@/features/workspaces/workspace-context";
 import { getAuthHeaders } from "@/features/auth/auth-helpers";
 import { SharePermission } from "@/lib/validation/share";
+import {
+  getClientCachedData,
+  setClientCachedData,
+  invalidateClientCache,
+} from "@/lib/cache/client-cache";
 import { cn } from "@/lib/utils";
 
 export interface CanvaSharePerson {
@@ -74,9 +79,13 @@ export function CanvaShareModal({
   onClose,
 }: CanvaShareModalProps) {
   const isOwner = workspace.role === "owner" || workspace.isOwner;
+  const { updateWorkspaceInState } = useWorkspace();
+  const shareCacheKey = `ws_share_${workspace.id}`;
 
-  const [data, setData] = React.useState<CanvaShareState | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const [data, setData] = React.useState<CanvaShareState | null>(() =>
+    getClientCachedData<CanvaShareState>(shareCacheKey, 5 * 60 * 1000)
+  );
+  const [loading, setLoading] = React.useState(() => !data);
   const [saving, setSaving] = React.useState(false);
   const [resetting, setResetting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -90,8 +99,31 @@ export function CanvaShareModal({
   // Copy button feedback
   const [copied, setCopied] = React.useState(false);
 
+  const dataRef = React.useRef(data);
+  dataRef.current = data;
+
+  const commitShareData = React.useCallback(
+    (next: CanvaShareState) => {
+      setData(next);
+      setClientCachedData(shareCacheKey, next);
+      if (next.share) {
+        const hasActiveShare =
+          next.share.accessMode === "public" ||
+          (next.share.invitedRecipients?.length ?? 0) > 0;
+        updateWorkspaceInState(workspace.id, { hasActiveShare });
+      }
+    },
+    [shareCacheKey, updateWorkspaceInState, workspace.id]
+  );
+
   const loadShareState = React.useCallback(async () => {
-    setLoading(true);
+    const cached = getClientCachedData<CanvaShareState>(shareCacheKey, 5 * 60 * 1000);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else if (!dataRef.current) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const headers = await getAuthHeaders();
@@ -102,13 +134,15 @@ export function CanvaShareModal({
       if (!res.ok) {
         throw new Error(json.error || "Failed to load share settings");
       }
-      setData(json);
+      commitShareData(json);
     } catch (err: any) {
-      setError(err.message || "Unable to load share settings.");
+      if (!dataRef.current) {
+        setError(err.message || "Unable to load share settings.");
+      }
     } finally {
       setLoading(false);
     }
-  }, [workspace.id]);
+  }, [workspace.id, shareCacheKey, commitShareData]);
 
   React.useEffect(() => {
     if (isOpen) {
@@ -139,9 +173,20 @@ export function CanvaShareModal({
     }, 3000);
   };
 
-  const patchShare = async (payload: Record<string, any>, noticeMessage?: string) => {
-    setSaving(true);
+  const patchShare = async (
+    payload: Record<string, any>,
+    noticeMessage?: string,
+    optimisticUpdater?: (prev: CanvaShareState) => CanvaShareState
+  ) => {
+    const previousData = dataRef.current;
     setError(null);
+
+    if (previousData && optimisticUpdater) {
+      commitShareData(optimisticUpdater(previousData));
+    }
+    if (noticeMessage) showNotice(noticeMessage);
+
+    setSaving(true);
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(`/api/workspaces/${workspace.id}/share`, {
@@ -156,9 +201,14 @@ export function CanvaShareModal({
       if (!res.ok) {
         throw new Error(json.error || "Failed to update sharing settings");
       }
-      setData(json);
-      if (noticeMessage) showNotice(noticeMessage);
+      commitShareData(json);
+      if (payload.updateMemberRole || payload.removeCollaboratorUid || payload.addRecipient || payload.updateRecipient) {
+        invalidateClientCache(`team_${workspace.id}`);
+      }
     } catch (err: any) {
+      if (previousData && optimisticUpdater) {
+        commitShareData(previousData);
+      }
       setError(err.message || "Update failed");
     } finally {
       setSaving(false);
@@ -176,37 +226,69 @@ export function CanvaShareModal({
       return;
     }
 
+    const chosenPerm = invitePermission;
+    setInviteEmail("");
     setAddingPerson(true);
     setError(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/workspaces/${workspace.id}/share`, {
-        method: "PATCH",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
+
+    await patchShare(
+      {
+        addRecipient: {
+          email: cleanEmail,
+          permission: chosenPerm,
         },
-        body: JSON.stringify({
-          addRecipient: {
-            email: cleanEmail,
-            permission: invitePermission,
-          },
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to add person");
+      },
+      `Added ${cleanEmail} as ${chosenPerm === "editor" ? "Editor" : "Viewer"}`,
+      (prev) => {
+        const existingIdx = prev.people.findIndex(
+          (p) => p.email?.toLowerCase() === cleanEmail
+        );
+        const nextPeople =
+          existingIdx >= 0
+            ? prev.people.map((p, idx) =>
+                idx === existingIdx ? { ...p, role: chosenPerm } : p
+              )
+            : [
+                ...prev.people,
+                {
+                  id: `invited_${cleanEmail}`,
+                  email: cleanEmail,
+                  displayName: cleanEmail.split("@")[0] || cleanEmail,
+                  avatarUrl: null,
+                  role: chosenPerm,
+                  source: "invited" as const,
+                  joined: false,
+                },
+              ];
+
+        const prevRecipients = prev.share?.invitedRecipients || [];
+        const recIdx = prevRecipients.findIndex(
+          (r) => r.email.toLowerCase() === cleanEmail
+        );
+        const nextRecipients =
+          recIdx >= 0
+            ? prevRecipients.map((r, idx) =>
+                idx === recIdx ? { ...r, permission: chosenPerm } : r
+              )
+            : [
+                ...prevRecipients,
+                {
+                  email: cleanEmail,
+                  permission: chosenPerm,
+                  addedAt: new Date().toISOString(),
+                },
+              ];
+
+        return {
+          ...prev,
+          people: nextPeople,
+          share: prev.share
+            ? { ...prev.share, invitedRecipients: nextRecipients }
+            : prev.share,
+        };
       }
-      setData(json);
-      setInviteEmail("");
-      showNotice(
-        `Added ${cleanEmail} as ${invitePermission === "editor" ? "Editor" : "Viewer"}`
-      );
-    } catch (err: any) {
-      setError(err.message || "Failed to add person");
-    } finally {
-      setAddingPerson(false);
-    }
+    );
+    setAddingPerson(false);
   };
 
   const handlePersonRoleChange = async (
@@ -217,20 +299,56 @@ export function CanvaShareModal({
 
     if (nextAction === "remove") {
       if (person.source === "invited" && person.email) {
+        const targetEmail = person.email.toLowerCase();
         await patchShare(
           { removeRecipientEmail: person.email },
-          `Removed ${person.email}`
+          `Removed ${person.email}`,
+          (prev) => ({
+            ...prev,
+            people: prev.people.filter((p) => p.id !== person.id),
+            share: prev.share
+              ? {
+                  ...prev.share,
+                  invitedRecipients: prev.share.invitedRecipients.filter(
+                    (r) => r.email.toLowerCase() !== targetEmail
+                  ),
+                }
+              : prev.share,
+          })
         );
       } else if (person.uid) {
         await patchShare(
           { removeCollaboratorUid: person.uid },
-          `Removed ${person.displayName}`
+          `Removed ${person.displayName}`,
+          (prev) => ({
+            ...prev,
+            people: prev.people.filter((p) => p.id !== person.id),
+          })
         );
       }
       return;
     }
 
-    // Update role
+    // Update role optimistically on the doer's screen
+    const applyOptimisticRole = (prev: CanvaShareState): CanvaShareState => ({
+      ...prev,
+      people: prev.people.map((p) =>
+        p.id === person.id ? { ...p, role: nextAction } : p
+      ),
+      share: prev.share
+        ? {
+            ...prev.share,
+            invitedRecipients: person.email
+              ? prev.share.invitedRecipients.map((r) =>
+                  r.email.toLowerCase() === person.email!.toLowerCase()
+                    ? { ...r, permission: nextAction }
+                    : r
+                )
+              : prev.share.invitedRecipients,
+          }
+        : prev.share,
+    });
+
     if (person.source === "invited" && person.email) {
       await patchShare(
         {
@@ -239,7 +357,8 @@ export function CanvaShareModal({
             permission: nextAction,
           },
         },
-        `Updated ${person.displayName} to ${nextAction === "editor" ? "Can edit" : "Can view"}`
+        `Updated ${person.displayName} to ${nextAction === "editor" ? "Can edit" : "Can view"}`,
+        applyOptimisticRole
       );
     } else if (person.uid) {
       await patchShare(
@@ -249,7 +368,8 @@ export function CanvaShareModal({
             role: nextAction,
           },
         },
-        `Updated ${person.displayName} to ${nextAction === "editor" ? "Can edit" : "Can view"}`
+        `Updated ${person.displayName} to ${nextAction === "editor" ? "Can edit" : "Can view"}`,
+        applyOptimisticRole
       );
     }
   };
@@ -279,7 +399,7 @@ export function CanvaShareModal({
       if (!res.ok) {
         throw new Error(json.error || "Failed to reset link");
       }
-      setData(json);
+      commitShareData(json);
       showNotice("New share link generated. Previous link deactivated.");
     } catch (err: any) {
       setError(err.message || "Failed to reset link");
@@ -498,7 +618,6 @@ export function CanvaShareModal({
                         ) : isOwner ? (
                           <select
                             value={person.role}
-                            disabled={saving}
                             onChange={(e) =>
                               handlePersonRoleChange(
                                 person,
@@ -551,7 +670,6 @@ export function CanvaShareModal({
                           <button
                             key={opt.id}
                             type="button"
-                            disabled={saving}
                             onClick={() =>
                               patchShare(
                                 { scope: opt.id },
@@ -561,7 +679,16 @@ export function CanvaShareModal({
                                     : opt.id === "board"
                                     ? "Board only"
                                     : "Calendar only"
-                                }`
+                                }`,
+                                (prev) => ({
+                                  ...prev,
+                                  share: prev.share
+                                    ? {
+                                        ...prev.share,
+                                        scope: opt.id as "workspace" | "board" | "calendar",
+                                      }
+                                    : prev.share,
+                                })
                               )
                             }
                             className={cn(
@@ -602,7 +729,6 @@ export function CanvaShareModal({
                       {isOwner ? (
                         <select
                           value={share.accessMode}
-                          disabled={saving}
                           onChange={(e) => {
                             const nextMode = e.target.value as "public" | "specific_people";
                             patchShare(
@@ -614,7 +740,20 @@ export function CanvaShareModal({
                               },
                               nextMode === "public"
                                 ? "Link is now open to anyone with the URL"
-                                : "Restricted link to people added above"
+                                : "Restricted link to people added above",
+                              (prev) => ({
+                                ...prev,
+                                share: prev.share
+                                  ? {
+                                      ...prev.share,
+                                      accessMode: nextMode,
+                                      allowPublicEditing:
+                                        nextMode === "specific_people"
+                                          ? false
+                                          : prev.share.allowPublicEditing,
+                                    }
+                                  : prev.share,
+                              })
                             );
                           }}
                           aria-label="Collaboration link access level"
@@ -647,14 +786,19 @@ export function CanvaShareModal({
                       {isOwner ? (
                         <select
                           value={allowPublicEdit ? "editor" : "viewer"}
-                          disabled={saving}
                           onChange={(e) => {
                             const nextPublicEdit = e.target.value === "editor";
                             patchShare(
                               { allowPublicEditing: nextPublicEdit },
                               nextPublicEdit
                                 ? "Anyone with the link can now sign in to edit"
-                                : "Public visitors set to Can view (specified editors keep edit access)"
+                                : "Public visitors set to Can view (specified editors keep edit access)",
+                              (prev) => ({
+                                ...prev,
+                                share: prev.share
+                                  ? { ...prev.share, allowPublicEditing: nextPublicEdit }
+                                  : prev.share,
+                              })
                             );
                           }}
                           aria-label="Public link permission"

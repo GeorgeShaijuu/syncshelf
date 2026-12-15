@@ -5,6 +5,7 @@ import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { canManageMembers, getWorkspaceMemberRole } from "@/lib/authz/permissions";
 import { updateMemberRoleSchema } from "@/lib/validation/team";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -111,12 +112,39 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         transaction
       );
 
-      return { success: true, previousRole };
+      return { success: true, previousRole, email: memberDoc.data()?.email || null };
     });
 
     if (txResult.notFound) {
       return NextResponse.json({ error: "Member not found in workspace" }, { status: 404 });
     }
+
+    // Sync canonical share recipients & sharedCollaborators if present, and broadcast event
+    try {
+      const sharesSnap = await wsRef.collection("shares").where("status", "==", "active").get();
+      const targetEmail = typeof txResult.email === "string" ? txResult.email.toLowerCase().trim() : null;
+      for (const sDoc of sharesSnap.docs) {
+        const sData = sDoc.data();
+        if (targetEmail && Array.isArray(sData.invitedRecipients)) {
+          const idx = sData.invitedRecipients.findIndex(
+            (r: any) => typeof r?.email === "string" && r.email.toLowerCase().trim() === targetEmail
+          );
+          if (idx >= 0) {
+            const updatedRecipients = [...sData.invitedRecipients];
+            updatedRecipients[idx] = { ...updatedRecipients[idx], permission: newRole };
+            await sDoc.ref.update({ invitedRecipients: updatedRecipients });
+          }
+        }
+      }
+      const collabSnap = await wsRef.collection("sharedCollaborators").doc(targetUid).get();
+      if (collabSnap.exists) {
+        await collabSnap.ref.update({ role: newRole });
+      }
+      await publishWorkspaceEvent(workspaceId, {
+        type: "share:updated",
+        actorUid: user.uid,
+      });
+    } catch {}
 
     return NextResponse.json({
       success: true,
@@ -212,12 +240,39 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
         transaction
       );
 
-      return { success: true };
+      return { success: true, email: memberData.email || null };
     });
 
     if (txResult.notFound) {
       return NextResponse.json({ error: "Member not found in workspace" }, { status: 404 });
     }
+
+    // Also remove from active share recipients, sharedCollaborators, and broadcast event
+    try {
+      const collabSnap = await wsRef.collection("sharedCollaborators").doc(targetUid).get();
+      if (collabSnap.exists) {
+        await collabSnap.ref.delete();
+      }
+      const targetEmail = typeof txResult.email === "string" ? txResult.email.toLowerCase().trim() : null;
+      if (targetEmail) {
+        const sharesSnap = await wsRef.collection("shares").where("status", "==", "active").get();
+        for (const sDoc of sharesSnap.docs) {
+          const sData = sDoc.data();
+          if (Array.isArray(sData.invitedRecipients)) {
+            const filtered = sData.invitedRecipients.filter(
+              (r: any) => typeof r?.email !== "string" || r.email.toLowerCase().trim() !== targetEmail
+            );
+            if (filtered.length !== sData.invitedRecipients.length) {
+              await sDoc.ref.update({ invitedRecipients: filtered });
+            }
+          }
+        }
+      }
+      await publishWorkspaceEvent(workspaceId, {
+        type: "share:updated",
+        actorUid: user.uid,
+      });
+    } catch {}
 
     return NextResponse.json({
       success: true,

@@ -94,13 +94,72 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         }
       }, 25000);
 
-      // 2. Share document listener (for immediate revocation, expiration, or live role/accessMode changes)
+      // 2. Share document + Member role + Workspace listeners (for immediate revocation, expiration, or live role/accessMode/name changes)
       let lastSharePolicySignature = JSON.stringify({
         accessMode: shareData.accessMode || "public",
         allowPublicEditing: !!shareData.allowPublicEditing,
+        defaultPermission: shareData.defaultPermission || "viewer",
         scope: shareData.scope || "board",
         invitedRecipients: shareData.invitedRecipients || [],
+        itemIds: shareData.itemIds || [],
+        effectivePermission: authResult.effectivePermission,
+        workspaceName: authResult.workspaceData?.name || "",
       });
+
+      const syncPolicyAndEmit = async () => {
+        if (isClosed) return;
+        try {
+          const freshAuth = await verifyShareAccess({
+            token,
+            reqUserUid,
+            reqUserEmail,
+            requiredPermission: "viewer",
+          });
+
+          if (!freshAuth.authorized) {
+            if (freshAuth.status === 410) {
+              const isExpired = freshAuth.error.toLowerCase().includes("expired");
+              sendEvent(isExpired ? "share:expired" : "share:revoked", {
+                message: freshAuth.error,
+              });
+            } else {
+              sendEvent("share:access_denied", {
+                status: freshAuth.requiresAuth ? "auth_required" : "forbidden",
+                requiresAuth: Boolean(freshAuth.requiresAuth),
+                error: freshAuth.error,
+              });
+            }
+            cleanup();
+            return;
+          }
+
+          const nextPolicySignature = JSON.stringify({
+            accessMode: freshAuth.shareData.accessMode || "public",
+            allowPublicEditing: !!freshAuth.shareData.allowPublicEditing,
+            defaultPermission: freshAuth.shareData.defaultPermission || "viewer",
+            scope: freshAuth.shareData.scope || "board",
+            invitedRecipients: freshAuth.shareData.invitedRecipients || [],
+            itemIds: freshAuth.shareData.itemIds || [],
+            effectivePermission: freshAuth.effectivePermission,
+            workspaceName: freshAuth.workspaceData?.name || "",
+          });
+
+          if (nextPolicySignature !== lastSharePolicySignature) {
+            lastSharePolicySignature = nextPolicySignature;
+            sendEvent("share:permissions_updated", {
+              effectivePermission: freshAuth.effectivePermission,
+              scope: freshAuth.shareData.scope || "board",
+              accessMode: freshAuth.shareData.accessMode || "public",
+              allowPublicEditing: !!freshAuth.shareData.allowPublicEditing,
+              defaultPermission: freshAuth.shareData.defaultPermission || "viewer",
+              workspaceName: freshAuth.workspaceData?.name || "SyncShelf Workspace",
+              timestamp: Date.now(),
+            });
+          }
+        } catch (err) {
+          console.error("[Share Stream] Policy sync error:", err);
+        }
+      };
 
       const unsubShare = shareRef.onSnapshot(
         (snap: any) => {
@@ -123,22 +182,46 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
               return;
             }
           }
-
-          const nextPolicySignature = JSON.stringify({
-            accessMode: currentData.accessMode || "public",
-            allowPublicEditing: !!currentData.allowPublicEditing,
-            scope: currentData.scope || "board",
-            invitedRecipients: currentData.invitedRecipients || [],
-          });
-          if (nextPolicySignature !== lastSharePolicySignature) {
-            lastSharePolicySignature = nextPolicySignature;
-            sendEvent("share:permissions_updated", { timestamp: Date.now() });
-          }
+          syncPolicyAndEmit();
         },
         (err: any) => {
           console.error("[Share Stream] Share snapshot error:", err);
         }
       );
+
+      let isFirstMemberSnap = true;
+      const unsubMember = reqUserUid
+        ? adminDb
+            .collection("workspaces")
+            .doc(workspaceId)
+            .collection("members")
+            .doc(reqUserUid)
+            .onSnapshot(
+              () => {
+                if (isFirstMemberSnap) {
+                  isFirstMemberSnap = false;
+                  return;
+                }
+                syncPolicyAndEmit();
+              },
+              () => {}
+            )
+        : () => {};
+
+      let isFirstWsSnap = true;
+      const unsubWorkspace = adminDb
+        .collection("workspaces")
+        .doc(workspaceId)
+        .onSnapshot(
+          () => {
+            if (isFirstWsSnap) {
+              isFirstWsSnap = false;
+              return;
+            }
+            syncPolicyAndEmit();
+          },
+          () => {}
+        );
 
       // Helper to format item
       const formatItem = async (snap: any): Promise<PublicClipboardItem> => {
@@ -257,6 +340,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         clearInterval(heartbeatInterval);
         try {
           unsubShare();
+          unsubMember();
+          unsubWorkspace();
           unsubItems();
         } catch {}
         try {

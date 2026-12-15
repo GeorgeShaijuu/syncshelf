@@ -81,6 +81,7 @@ export function ClipboardFeed({
     refresh,
     optimisticPinToggle,
     optimisticItemCreated,
+    optimisticItemReconciled,
     optimisticItemUpdated,
     optimisticItemDeleted,
   } = useWorkspaceItems({
@@ -453,6 +454,8 @@ export function ClipboardFeed({
         workspaceId={workspace.id}
         onClose={() => setQuickCaptureOpen(false)}
         onItemCreated={optimisticItemCreated}
+        onItemReconciled={optimisticItemReconciled}
+        onItemCreateError={(tempId) => optimisticItemDeleted(tempId)}
       />
 
       <EditItemModal
@@ -467,6 +470,7 @@ export function ClipboardFeed({
         isOpen={Boolean(deletingItem)}
         onClose={() => setDeletingItem(null)}
         onItemDeleted={optimisticItemDeleted}
+        onDeleteError={(deletedSnapshot) => optimisticItemCreated(deletedSnapshot)}
       />
     </div>
   );

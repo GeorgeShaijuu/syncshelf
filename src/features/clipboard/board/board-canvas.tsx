@@ -23,11 +23,13 @@ interface BoardCanvasProps {
   canManage: boolean;
   onPinToggle: (item: ClipboardItem) => void;
   onItemCreated: (item: ClipboardItem) => void;
+  onItemReconciled?: (tempId: string, realItem: ClipboardItem) => void;
   onItemUpdated: (item: ClipboardItem) => void;
   onItemDeleted: (id: string) => void;
   customUpdateUrl?: (item: ClipboardItem) => string;
   customDeleteUrl?: (item: ClipboardItem) => string;
   customCreateUrl?: string;
+  customBatchUrl?: string;
 }
 
 export function BoardCanvas({
@@ -37,11 +39,13 @@ export function BoardCanvas({
   canManage,
   onPinToggle,
   onItemCreated,
+  onItemReconciled,
   onItemUpdated,
   onItemDeleted,
   customUpdateUrl,
   customDeleteUrl,
   customCreateUrl,
+  customBatchUrl,
 }: BoardCanvasProps) {
   const {
     searchQuery,
@@ -92,6 +96,14 @@ export function BoardCanvas({
   const [shareModalOpen, setShareModalOpen] = React.useState(false);
   const [shareItemIds, setShareItemIds] = React.useState<string[]>([]);
   const [batchActionLoading, setBatchActionLoading] = React.useState(false);
+  const [syncErrorNotice, setSyncErrorNotice] = React.useState<string | null>(null);
+
+  const reportSyncError = React.useCallback((msg: string) => {
+    setSyncErrorNotice(msg);
+    setTimeout(() => {
+      setSyncErrorNotice((prev) => (prev === msg ? null : prev));
+    }, 4500);
+  }, []);
 
   // Listen to board scroll to update bottom slider
   const handleScroll = () => {
@@ -276,8 +288,27 @@ export function BoardCanvas({
         return;
       }
 
+      const trimmed = text.trim();
+      const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const nowIso = new Date().toISOString();
+      const optimisticItem: ClipboardItem = {
+        id: tempId,
+        workspaceId: workspace.id,
+        type: laneId as ClipboardItemType,
+        title: text.slice(0, 60).trim(),
+        content: trimmed,
+        createdBy: "me",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        isPinned: false,
+        tags: [],
+        contentLength: trimmed.length,
+      };
+      onItemCreated(optimisticItem);
+
       const headers = await getAuthHeaders();
-      const res = await fetch(`/api/workspaces/${workspace.id}/items`, {
+      const createEndpoint = customCreateUrl || `/api/workspaces/${workspace.id}/items`;
+      const res = await fetch(createEndpoint, {
         method: "POST",
         headers: {
           ...headers,
@@ -286,15 +317,24 @@ export function BoardCanvas({
         body: JSON.stringify({
           type: laneId,
           title: text.slice(0, 60).trim(),
-          content: text.trim(),
+          content: trimmed,
           isPinned: false,
           tags: [],
         }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
-        onItemCreated(data.item || data);
+        const saved = data.item || data;
+        if (onItemReconciled) {
+          onItemReconciled(tempId, saved);
+        } else {
+          onItemDeleted(tempId);
+          onItemCreated(saved);
+        }
+      } else {
+        onItemDeleted(tempId);
+        reportSyncError(data.error || "Failed to save pasted item.");
       }
     } catch (err) {
       console.error("Paste to lane failed:", err);
@@ -309,6 +349,8 @@ export function BoardCanvas({
     selectAllItems(itemIds);
   };
 
+  const batchEndpoint = customBatchUrl || `/api/workspaces/${workspace.id}/items/batch`;
+
   const handleBatchPinLane = async (laneItems: ClipboardItem[]) => {
     if (!canManage || laneItems.length === 0) return;
     const shouldPin = laneItems.some((i) => !i.isPinned);
@@ -320,7 +362,7 @@ export function BoardCanvas({
 
     try {
       const headers = await getAuthHeaders();
-      await fetch(`/api/workspaces/${workspace.id}/items/batch`, {
+      const res = await fetch(batchEndpoint, {
         method: "POST",
         headers: {
           ...headers,
@@ -331,24 +373,31 @@ export function BoardCanvas({
           itemIds: itemsToUpdate.map((i) => i.id),
         }),
       });
-    } catch (err) {
-      console.error("Batch pin lane failed:", err);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to update pins.");
+      }
+    } catch (err: any) {
+      console.error("Batch pin lane failed, rolling back:", err);
+      itemsToUpdate.forEach((item) => onItemUpdated(item));
+      reportSyncError(err?.message || "Failed to update pin status.");
     }
   };
 
   const handleBatchPin = async () => {
     if (!canManage || selectedItemIds.size === 0) return;
-    setBatchActionLoading(true);
+
+    const targetIds = Array.from(selectedItemIds);
+    const selectedItems = items.filter((i) => selectedItemIds.has(i.id));
+    const shouldPin = selectedItems.some((i) => !i.isPinned);
+
+    // Instant optimistic update + clear selection
+    selectedItems.forEach((item) => onItemUpdated({ ...item, isPinned: shouldPin }));
+    clearSelection();
 
     try {
       const headers = await getAuthHeaders();
-      const targetIds = Array.from(selectedItemIds);
-      const selectedItems = items.filter((i) => selectedItemIds.has(i.id));
-      const shouldPin = selectedItems.some((i) => !i.isPinned);
-
-      selectedItems.forEach((item) => onItemUpdated({ ...item, isPinned: shouldPin }));
-
-      await fetch(`/api/workspaces/${workspace.id}/items/batch`, {
+      const res = await fetch(batchEndpoint, {
         method: "POST",
         headers: {
           ...headers,
@@ -359,11 +408,14 @@ export function BoardCanvas({
           itemIds: targetIds,
         }),
       });
-      clearSelection();
-    } catch (err) {
-      console.error("Batch pin failed:", err);
-    } finally {
-      setBatchActionLoading(false);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to update selected items.");
+      }
+    } catch (err: any) {
+      console.error("Batch pin failed, rolling back:", err);
+      selectedItems.forEach((item) => onItemUpdated(item));
+      reportSyncError(err?.message || "Failed to update selected items.");
     }
   };
 
@@ -373,14 +425,16 @@ export function BoardCanvas({
       return;
     }
 
-    setBatchActionLoading(true);
+    const targetIds = Array.from(selectedItemIds);
+    const deletedSnapshots = items.filter((i) => selectedItemIds.has(i.id));
+
+    // Instant optimistic delete + clear selection
+    targetIds.forEach((id) => onItemDeleted(id));
+    clearSelection();
+
     try {
       const headers = await getAuthHeaders();
-      const targetIds = Array.from(selectedItemIds);
-
-      targetIds.forEach((id) => onItemDeleted(id));
-
-      await fetch(`/api/workspaces/${workspace.id}/items/batch`, {
+      const res = await fetch(batchEndpoint, {
         method: "POST",
         headers: {
           ...headers,
@@ -391,11 +445,14 @@ export function BoardCanvas({
           itemIds: targetIds,
         }),
       });
-      clearSelection();
-    } catch (err) {
-      console.error("Batch delete failed:", err);
-    } finally {
-      setBatchActionLoading(false);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to delete selected items.");
+      }
+    } catch (err: any) {
+      console.error("Batch delete failed, rolling back:", err);
+      deletedSnapshots.forEach((item) => onItemCreated(item));
+      reportSyncError(err?.message || "Failed to delete selected items.");
     }
   };
 
@@ -515,12 +572,31 @@ export function BoardCanvas({
         />
       )}
 
+      {/* Sync Error Toast */}
+      {syncErrorNotice && (
+        <div className="fixed bottom-6 right-6 z-50 rounded-2xl border border-[#EE624E]/30 bg-[#FFFEFA] px-4 py-2.5 text-xs font-semibold text-[#D94F3C] shadow-lg animate-in fade-in slide-in-from-bottom-3">
+          {syncErrorNotice}
+        </div>
+      )}
+
       {/* Interactive Modals */}
       <QuickCaptureModal
         isOpen={quickCaptureOpen}
         workspaceId={workspace.id}
         onClose={() => setQuickCaptureOpen(false)}
         onItemCreated={onItemCreated}
+        onItemReconciled={(tempId, realItem) => {
+          if (onItemReconciled) {
+            onItemReconciled(tempId, realItem);
+          } else {
+            onItemDeleted(tempId);
+            onItemCreated(realItem);
+          }
+        }}
+        onItemCreateError={(tempId, errMsg) => {
+          onItemDeleted(tempId);
+          reportSyncError(errMsg);
+        }}
         customCreateUrl={customCreateUrl}
       />
 
@@ -529,6 +605,7 @@ export function BoardCanvas({
         isOpen={Boolean(editingItem)}
         onClose={() => setEditingItem(null)}
         onItemUpdated={onItemUpdated}
+        onUpdateError={(_prev, errMsg) => reportSyncError(errMsg)}
         customUpdateUrl={customUpdateUrl}
       />
 
@@ -537,6 +614,10 @@ export function BoardCanvas({
         isOpen={Boolean(deletingItem)}
         onClose={() => setDeletingItem(null)}
         onItemDeleted={onItemDeleted}
+        onDeleteError={(deletedSnapshot, errMsg) => {
+          onItemCreated(deletedSnapshot);
+          reportSyncError(errMsg);
+        }}
         customDeleteUrl={customDeleteUrl}
       />
 

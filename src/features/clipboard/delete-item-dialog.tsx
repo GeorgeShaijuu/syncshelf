@@ -11,6 +11,7 @@ interface DeleteItemDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onItemDeleted: (itemId: string) => void;
+  onDeleteError?: (item: ClipboardItem, error: string) => void;
   customDeleteUrl?: (item: ClipboardItem) => string;
 }
 
@@ -19,39 +20,49 @@ export function DeleteItemDialog({
   isOpen,
   onClose,
   onItemDeleted,
+  onDeleteError,
   customDeleteUrl,
 }: DeleteItemDialogProps) {
-  const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   if (!isOpen || !item) return null;
 
-  const handleDelete = async () => {
-    setLoading(true);
+  const handleDelete = () => {
+    const targetItem = item;
     setError(null);
 
-    try {
-      const headers = await getAuthHeaders();
-      const url = customDeleteUrl
-        ? customDeleteUrl(item)
-        : `/api/workspaces/${item.workspaceId}/items/${item.id}`;
-      const res = await fetch(url, {
-        method: "DELETE",
-        headers,
-      });
+    // 1. Instant optimistic removal on the doer's screen (0ms perceived delay)
+    onItemDeleted(targetItem.id);
+    onClose();
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to delete item.");
-      }
-
-      onItemDeleted(item.id);
-      onClose();
-    } catch (err: any) {
-      setError(err.message || "Failed to delete item.");
-    } finally {
-      setLoading(false);
+    if (targetItem.id.startsWith("temp_")) {
+      return;
     }
+
+    // 2. Persist deletion to the database in the background; roll back on failure
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        const url = customDeleteUrl
+          ? customDeleteUrl(targetItem)
+          : `/api/workspaces/${targetItem.workspaceId}/items/${targetItem.id}`;
+        const res = await fetch(url, {
+          method: "DELETE",
+          headers,
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to delete item.");
+        }
+      } catch (err: any) {
+        const message = err?.message || "Failed to delete item.";
+        console.error("[SyncShelf] Delete persistence error, rolling back:", message);
+        if (onDeleteError) {
+          onDeleteError(targetItem, message);
+        }
+      }
+    })();
   };
 
   return (
@@ -79,7 +90,7 @@ export function DeleteItemDialog({
         )}
 
         <div className="flex items-center justify-end gap-2 mt-6">
-          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={loading}>
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Cancel
           </Button>
           <Button
@@ -87,9 +98,7 @@ export function DeleteItemDialog({
             variant="destructive"
             size="sm"
             onClick={handleDelete}
-            disabled={loading}
           >
-            {loading && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
             Delete Item
           </Button>
         </div>

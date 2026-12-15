@@ -81,8 +81,11 @@ export function WorkspaceSettingsView({ workspace }: WorkspaceSettingsViewProps)
 
   const isOwner = workspace.role === "owner";
 
+  const detailsRef = React.useRef(details);
+  detailsRef.current = details;
+
   const fetchDetails = React.useCallback(async () => {
-    if (!initialCache && !details) {
+    if (!initialCache && !detailsRef.current) {
       setLoading(true);
     }
     setError(null);
@@ -103,7 +106,7 @@ export function WorkspaceSettingsView({ workspace }: WorkspaceSettingsViewProps)
     } finally {
       setLoading(false);
     }
-  }, [workspace.id, cacheKey, initialCache, details]);
+  }, [workspace.id, cacheKey, initialCache]);
 
   React.useEffect(() => {
     fetchDetails();
@@ -124,9 +127,19 @@ export function WorkspaceSettingsView({ workspace }: WorkspaceSettingsViewProps)
       return;
     }
 
+    const previousName = details?.name || workspace.name;
     setIsRenaming(true);
     setRenameError(null);
     setRenameSuccess(false);
+
+    // Instant optimistic rename on doer's screen
+    updateWorkspaceInState(workspace.id, { name: trimmed });
+    setDetails((prev) => {
+      const next = prev ? { ...prev, name: trimmed } : null;
+      if (next) setClientCachedData(cacheKey, next);
+      return next;
+    });
+    setRenameSuccess(true);
 
     try {
       const headers = await getAuthHeaders();
@@ -139,18 +152,22 @@ export function WorkspaceSettingsView({ workspace }: WorkspaceSettingsViewProps)
         body: JSON.stringify({ name: trimmed }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         throw new Error(data.error || "Failed to update workspace name.");
       }
 
-      // Update local state and context
-      updateWorkspaceInState(workspace.id, { name: trimmed });
-      setDetails((prev) => (prev ? { ...prev, name: trimmed } : null));
-      setRenameSuccess(true);
       setTimeout(() => setRenameSuccess(false), 3000);
     } catch (err: any) {
+      // Rollback on failure
+      updateWorkspaceInState(workspace.id, { name: previousName });
+      setDetails((prev) => {
+        const next = prev ? { ...prev, name: previousName } : null;
+        if (next) setClientCachedData(cacheKey, next);
+        return next;
+      });
+      setRenameSuccess(false);
       setRenameError(err.message || "Failed to update workspace name.");
     } finally {
       setIsRenaming(false);

@@ -31,6 +31,7 @@ export default function BoardCanvasPage() {
     lastSyncedAt,
     optimisticPinToggle,
     optimisticItemCreated,
+    optimisticItemReconciled,
     optimisticItemUpdated,
     optimisticItemDeleted,
   } = useWorkspaceItemsContext();
@@ -55,6 +56,23 @@ export default function BoardCanvasPage() {
         }
       } else if (payload.kind === "content") {
         const detected = payload.content;
+        const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const nowIso = new Date().toISOString();
+        optimisticItemCreated({
+          id: tempId,
+          workspaceId: activeWorkspace.id,
+          type: detected.type,
+          title: detected.title,
+          content: detected.content,
+          language: detected.language,
+          createdBy: "me",
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          isPinned: false,
+          tags: [],
+          contentLength: detected.content.length,
+        });
+
         try {
           const headers = await getAuthHeaders();
           const res = await fetch(`/api/workspaces/${activeWorkspace.id}/items`, {
@@ -73,13 +91,16 @@ export default function BoardCanvasPage() {
             }),
           });
 
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           if (res.ok) {
             const savedItem: ClipboardItem = data.item || data;
-            optimisticItemCreated(savedItem);
+            optimisticItemReconciled(tempId, savedItem);
+          } else {
+            optimisticItemDeleted(tempId);
           }
         } catch (err) {
           console.error("Paste save failed:", err);
+          optimisticItemDeleted(tempId);
         }
       }
     },
@@ -110,6 +131,7 @@ export default function BoardCanvasPage() {
       canManage={canManage}
       onPinToggle={optimisticPinToggle}
       onItemCreated={optimisticItemCreated}
+      onItemReconciled={optimisticItemReconciled}
       onItemUpdated={optimisticItemUpdated}
       onItemDeleted={optimisticItemDeleted}
     />

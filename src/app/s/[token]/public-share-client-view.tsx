@@ -51,6 +51,10 @@ import { QuickCaptureModal } from "@/features/clipboard/quick-capture-modal";
 import { Workspace } from "@/features/workspaces/workspace-context";
 import { useMultiplayerPresence } from "@/features/presence/use-multiplayer-presence";
 import { CollaboratorAvatarStack } from "@/features/presence/collaborator-avatar-stack";
+import {
+  getClientCachedData,
+  setClientCachedData,
+} from "@/lib/cache/client-cache";
 import { cn } from "@/lib/utils";
 
 interface PublicShareClientViewProps {
@@ -59,15 +63,41 @@ interface PublicShareClientViewProps {
 
 export function PublicShareClientView({ token }: PublicShareClientViewProps) {
   const { user } = useAuth();
-  const [loading, setLoading] = React.useState(true);
+  const shareCacheKey = `pub_share_${token}`;
+  const cachedSnapshot = React.useMemo(
+    () =>
+      getClientCachedData<{
+        share: PublicShareMetadata;
+        items: ClipboardItem[];
+      }>(shareCacheKey, 5 * 60 * 1000),
+    [shareCacheKey]
+  );
+
+  const [loading, setLoading] = React.useState(() => !cachedSnapshot);
   const [errorStatus, setErrorStatus] = React.useState<
     "not_found" | "revoked" | "expired" | "unavailable" | "auth_required" | "forbidden" | "error" | null
   >(null);
   const [errorMessage, setErrorMessage] = React.useState<string>("");
-  const [shareMetadata, setShareMetadata] = React.useState<PublicShareMetadata | null>(null);
-  const [items, setItems] = React.useState<ClipboardItem[]>([]);
-  const [activeTab, setActiveTab] = React.useState<"board" | "calendar">("board");
+  const [shareMetadata, setShareMetadata] = React.useState<PublicShareMetadata | null>(
+    () => cachedSnapshot?.share || null
+  );
+  const [items, setItems] = React.useState<ClipboardItem[]>(
+    () => cachedSnapshot?.items || []
+  );
+  const [activeTab, setActiveTab] = React.useState<"board" | "calendar">(() =>
+    cachedSnapshot?.share?.scope === "calendar" ? "calendar" : "board"
+  );
   const [searchFilter, setSearchFilter] = React.useState("");
+
+  // Persist local cache whenever shareMetadata & items change (excluding temporary items)
+  React.useEffect(() => {
+    if (!shareMetadata || errorStatus) return;
+    const stableItems = items.filter((it) => !it.id.startsWith("temp_"));
+    setClientCachedData(shareCacheKey, {
+      share: shareMetadata,
+      items: stableItems,
+    });
+  }, [shareCacheKey, shareMetadata, items, errorStatus]);
 
   // Realtime multiplayer presence for active collaborators
   const { otherCollaborators } = useMultiplayerPresence({
@@ -114,12 +144,14 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
     []
   );
 
-  // 1. Initial Data Fetch
+  // 1. Initial Data Fetch (reconciles cached snapshot with canonical server state)
   React.useEffect(() => {
     let isMounted = true;
 
     async function fetchShare() {
-      setLoading(true);
+      if (!cachedSnapshot) {
+        setLoading(true);
+      }
       setErrorStatus(null);
       try {
         const authHeaders = await getAuthHeaders();
@@ -198,38 +230,40 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
       }
     };
 
-    // Background catch-up check: checks lightweight Redis version first (0 Firestore item reads if unchanged)
-    const catchUpIfChanged = async () => {
+    // Background catch-up check: checks lightweight Redis version first unless force=true
+    const catchUpIfChanged = async (force = false) => {
       try {
         const authHeaders = await getAuthHeaders();
-        const checkRes = await fetch(
-          `/api/public/shares/${encodeURIComponent(token)}/events?since=${lastEventTimeRef.current}`,
-          {
-            headers: {
-              ...authHeaders,
-              Accept: "application/json",
-            },
-          }
-        );
+        if (!force) {
+          const checkRes = await fetch(
+            `/api/public/shares/${encodeURIComponent(token)}/events?since=${lastEventTimeRef.current}`,
+            {
+              headers: {
+                ...authHeaders,
+                Accept: "application/json",
+              },
+            }
+          );
 
-        if (checkRes.status === 401 || checkRes.status === 403 || checkRes.status === 410) {
-          const errData = await checkRes.json().catch(() => ({}));
-          if (checkRes.status === 401) {
-            setErrorStatus("auth_required");
-          } else if (checkRes.status === 403) {
-            setErrorStatus("forbidden");
-          } else {
-            setErrorStatus(errData.status === "expired" ? "expired" : "revoked");
-          }
-          setErrorMessage(errData.error || "Access to this share link changed.");
-          return;
-        }
-
-        if (checkRes.ok) {
-          const checkData = await checkRes.json();
-          if (!checkData.changed) {
-            lastEventTimeRef.current = Date.now();
+          if (checkRes.status === 401 || checkRes.status === 403 || checkRes.status === 410) {
+            const errData = await checkRes.json().catch(() => ({}));
+            if (checkRes.status === 401) {
+              setErrorStatus("auth_required");
+            } else if (checkRes.status === 403) {
+              setErrorStatus("forbidden");
+            } else {
+              setErrorStatus(errData.status === "expired" ? "expired" : "revoked");
+            }
+            setErrorMessage(errData.error || "Access to this share link changed.");
             return;
+          }
+
+          if (checkRes.ok) {
+            const checkData = await checkRes.json();
+            if (!checkData.changed) {
+              lastEventTimeRef.current = Date.now();
+              return;
+            }
           }
         }
 
@@ -341,14 +375,39 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
 
             if (event === "share:revoked") {
               setErrorStatus("revoked");
-              setErrorMessage("This share link has been revoked by the workspace owner.");
+              setErrorMessage(data.message || "This share link has been revoked by the workspace owner.");
               return;
             } else if (event === "share:expired") {
               setErrorStatus("expired");
-              setErrorMessage("This share link has expired.");
+              setErrorMessage(data.message || "This share link has expired.");
+              return;
+            } else if (event === "share:access_denied") {
+              setErrorStatus(data.requiresAuth ? "auth_required" : "forbidden");
+              setErrorMessage(data.error || "Access to this share link changed.");
               return;
             } else if (event === "share:permissions_updated") {
-              catchUpIfChanged();
+              setShareMetadata((prev) => {
+                if (!prev) return prev;
+                const nextScope = data.scope || prev.scope;
+                if (nextScope === "calendar") {
+                  setActiveTab("calendar");
+                } else if (nextScope === "board") {
+                  setActiveTab("board");
+                }
+                return {
+                  ...prev,
+                  effectivePermission: data.effectivePermission || prev.effectivePermission,
+                  scope: nextScope,
+                  accessMode: data.accessMode || prev.accessMode,
+                  allowPublicEditing:
+                    typeof data.allowPublicEditing === "boolean"
+                      ? data.allowPublicEditing
+                      : prev.allowPublicEditing,
+                  defaultPermission: data.defaultPermission || prev.defaultPermission,
+                  workspaceName: data.workspaceName || prev.workspaceName,
+                };
+              });
+              catchUpIfChanged(true);
             } else if (event === "sync:ready") {
               lastEventTimeRef.current = Date.now();
             } else if (event === "sync:init") {
@@ -450,13 +509,20 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
       if (watchdogInterval) clearInterval(watchdogInterval);
       closeActiveStream();
     };
-  }, [activeShareId, errorStatus, token, mapPublicToInternal]);
+  }, [activeShareId, errorStatus, token, user?.uid, mapPublicToInternal]);
 
-  // Editor mutation handlers
+  // Editor mutation handlers (100% instant optimistic UI + background persistence)
   const canEdit = shareMetadata?.effectivePermission === "editor";
 
   const handlePinToggle = async (item: ClipboardItem) => {
     if (!canEdit) return;
+    const nextPinned = !item.isPinned;
+
+    // Instant optimistic update on the doer's screen
+    setItems((prev) =>
+      prev.map((it) => (it.id === item.id ? { ...it, isPinned: nextPinned } : it))
+    );
+
     try {
       const authHeaders = await getAuthHeaders();
       const res = await fetch(
@@ -467,52 +533,59 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
             ...authHeaders,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ isPinned: !item.isPinned }),
+          body: JSON.stringify({ isPinned: nextPinned }),
         }
       );
-      if (res.ok) {
+      if (!res.ok) {
+        // Rollback on server error
         setItems((prev) =>
-          prev.map((it) =>
-            it.id === item.id ? { ...it, isPinned: !item.isPinned } : it
-          )
+          prev.map((it) => (it.id === item.id ? { ...it, isPinned: item.isPinned } : it))
         );
       }
     } catch (err) {
       console.error("Failed to toggle pin:", err);
+      setItems((prev) =>
+        prev.map((it) => (it.id === item.id ? { ...it, isPinned: item.isPinned } : it))
+      );
     }
   };
 
-  const handleItemCreated = (createdItem: ClipboardItem) => {
+  const handleItemCreated = React.useCallback((createdItem: ClipboardItem) => {
     setItems((prev) => {
       if (prev.some((it) => it.id === createdItem.id)) return prev;
       return [createdItem, ...prev];
     });
-  };
+  }, []);
 
-  const handleItemUpdated = (updatedItem: ClipboardItem) => {
+  const handleItemReconciled = React.useCallback(
+    (tempId: string, realItem: ClipboardItem) => {
+      const normalized =
+        realItem.workspaceId && realItem.createdBy
+          ? realItem
+          : mapPublicToInternal(realItem as any, shareMetadata?.id || "shared");
+      setItems((prev) => {
+        const withoutTemp = prev.filter((it) => it.id !== tempId);
+        if (withoutTemp.some((it) => it.id === normalized.id)) {
+          return withoutTemp.map((it) =>
+            it.id === normalized.id ? normalized : it
+          );
+        }
+        return [normalized, ...withoutTemp];
+      });
+    },
+    [mapPublicToInternal, shareMetadata?.id]
+  );
+
+  const handleItemUpdated = React.useCallback((updatedItem: ClipboardItem) => {
     setItems((prev) =>
       prev.map((it) => (it.id === updatedItem.id ? updatedItem : it))
     );
-  };
+  }, []);
 
-  const handleItemDeleted = async (itemId: string) => {
-    if (!canEdit) return;
-    try {
-      const authHeaders = await getAuthHeaders();
-      const res = await fetch(
-        `/api/public/shares/${encodeURIComponent(token)}/items/${itemId}`,
-        {
-          method: "DELETE",
-          headers: authHeaders,
-        }
-      );
-      if (res.ok) {
-        setItems((prev) => prev.filter((it) => it.id !== itemId));
-      }
-    } catch (err) {
-      console.error("Failed to delete item:", err);
-    }
-  };
+  // State-only optimistic removal (DeleteItemDialog & BoardCanvas.handleBatchDelete execute the HTTP DELETE)
+  const handleItemDeleted = React.useCallback((itemId: string) => {
+    setItems((prev) => prev.filter((it) => it.id !== itemId));
+  }, []);
 
   const handlePasteCapture = (dateString?: string) => {
     if (!canEdit) return;
@@ -618,6 +691,22 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
 
       const text = e.clipboardData?.getData("text");
       if (text && text.trim()) {
+        const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const nowIso = new Date().toISOString();
+        handleItemCreated({
+          id: tempId,
+          workspaceId: shareMetadata?.id || "shared",
+          type: "text",
+          title: text.trim().slice(0, 60),
+          content: text.trim(),
+          createdBy: "me",
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          isPinned: false,
+          tags: [],
+          contentLength: text.trim().length,
+        });
+
         try {
           const authHeaders = await getAuthHeaders();
           const res = await fetch(
@@ -636,20 +725,21 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
           if (res.ok) {
             const data = await res.json();
             if (data.item) {
-              handleItemCreated(
-                mapPublicToInternal(data.item, shareMetadata?.id || "")
-              );
+              handleItemReconciled(tempId, data.item);
             }
+          } else {
+            handleItemDeleted(tempId);
           }
         } catch (err) {
           console.error("Failed to paste clip:", err);
+          handleItemDeleted(tempId);
         }
       }
     };
 
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [canEdit, token, shareMetadata, mapPublicToInternal]);
+  }, [canEdit, token, shareMetadata, mapPublicToInternal, handleItemCreated, handleItemReconciled, handleItemDeleted]);
 
   // Selected items view copy helpers
   const copyToClipboard = (text: string, id: string) => {
@@ -1018,11 +1108,13 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
                   canManage={canEdit}
                   onPinToggle={handlePinToggle}
                   onItemCreated={handleItemCreated}
+                  onItemReconciled={handleItemReconciled}
                   onItemUpdated={handleItemUpdated}
                   onItemDeleted={handleItemDeleted}
                   customUpdateUrl={(it) => `/api/public/shares/${encodeURIComponent(token)}/items/${it.id}`}
                   customDeleteUrl={(it) => `/api/public/shares/${encodeURIComponent(token)}/items/${it.id}`}
                   customCreateUrl={`/api/public/shares/${encodeURIComponent(token)}/items`}
+                  customBatchUrl={`/api/public/shares/${encodeURIComponent(token)}/items/batch`}
                 />
               </div>
             ) : shareMetadata.scope === "calendar" ||
@@ -1034,6 +1126,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
                   items={filteredItems}
                   canManage={canEdit}
                   onPinToggle={handlePinToggle}
+                  onItemCreated={handleItemCreated}
                   onItemUpdated={handleItemUpdated}
                   onItemDeleted={handleItemDeleted}
                   onPasteCapture={handlePasteCapture}
@@ -1306,6 +1399,8 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
               setCaptureCalendarDate(undefined);
             }}
             onItemCreated={handleItemCreated}
+            onItemReconciled={handleItemReconciled}
+            onItemCreateError={(tempId) => handleItemDeleted(tempId)}
             prefillCalendarDate={captureCalendarDate}
             customCreateUrl={`/api/public/shares/${encodeURIComponent(token)}/items`}
           />

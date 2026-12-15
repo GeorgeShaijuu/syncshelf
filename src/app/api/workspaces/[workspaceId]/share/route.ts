@@ -638,6 +638,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       const memberRef = wsRef.collection("members").doc(updateMemberRole.uid);
       const mSnap = await memberRef.get();
       if (mSnap.exists) {
+        const mEmail = mSnap.data()?.email;
         await memberRef.update({ role: updateMemberRole.role, updatedAt: FieldValue.serverTimestamp() });
         await adminDb
           .collection("users")
@@ -645,12 +646,36 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
           .collection("workspaceMemberships")
           .doc(workspaceId)
           .set({ role: updateMemberRole.role, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+
+        if (typeof mEmail === "string" && mEmail.trim()) {
+          const cleanM = mEmail.toLowerCase().trim();
+          const rIdx = recipients.findIndex((r) => r.email.toLowerCase().trim() === cleanM);
+          if (rIdx >= 0) {
+            recipients[rIdx] = { ...recipients[rIdx], permission: updateMemberRole.role };
+            updates.invitedRecipients = recipients;
+          }
+        }
       }
       const collabRef = wsRef.collection("sharedCollaborators").doc(updateMemberRole.uid);
       const cSnap = await collabRef.get();
       if (cSnap.exists) {
         await collabRef.update({ role: updateMemberRole.role });
       }
+      // Keep recentSpaces / recentShares permission in sync
+      Promise.all([
+        adminDb
+          .collection("users")
+          .doc(updateMemberRole.uid)
+          .collection("recentSpaces")
+          .doc(shareDoc.id)
+          .set({ effectivePermission: updateMemberRole.role }, { merge: true }),
+        adminDb
+          .collection("users")
+          .doc(updateMemberRole.uid)
+          .collection("recentShares")
+          .doc(shareDoc.id)
+          .set({ effectivePermission: updateMemberRole.role }, { merge: true }),
+      ]).catch(() => {});
     }
 
     if (removeCollaboratorUid && removeCollaboratorUid !== wsData.ownerUid) {
@@ -668,6 +693,11 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       const memberRef = wsRef.collection("members").doc(removeCollaboratorUid);
       const mSnap = await memberRef.get();
       if (mSnap.exists) {
+        const mEmail = mSnap.data()?.email;
+        if (mEmail) {
+          recipients = recipients.filter((r) => r.email.toLowerCase().trim() !== mEmail.toLowerCase().trim());
+          updates.invitedRecipients = recipients;
+        }
         await memberRef.delete();
         await adminDb
           .collection("users")
@@ -675,7 +705,25 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
           .collection("workspaceMemberships")
           .doc(workspaceId)
           .delete();
+        await wsRef
+          .update({ memberCount: FieldValue.increment(-1), updatedAt: FieldValue.serverTimestamp() })
+          .catch(() => {});
       }
+
+      Promise.all([
+        adminDb
+          .collection("users")
+          .doc(removeCollaboratorUid)
+          .collection("recentSpaces")
+          .doc(shareDoc.id)
+          .delete(),
+        adminDb
+          .collection("users")
+          .doc(removeCollaboratorUid)
+          .collection("recentShares")
+          .doc(shareDoc.id)
+          .delete(),
+      ]).catch(() => {});
     }
 
     await shareDoc.ref.update(updates);
@@ -893,6 +941,54 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       shareId: existing?.id,
       actorUid: user.uid,
     });
+
+    // Update recentSpaces / recentShares for existing invited recipients & collaborators so /spaces points to the new link
+    if (existing && !clearPeople) {
+      const syncTargets: Array<{ uid: string; perm: SharePermission }> = [];
+      const invitedList = Array.isArray(preservedOptions?.invitedRecipients)
+        ? preservedOptions!.invitedRecipients
+        : [];
+      for (const rec of invitedList) {
+        try {
+          const targetUser = await getAdminAuth().getUserByEmail(rec.email.toLowerCase().trim());
+          if (targetUser?.uid && targetUser.uid !== wsData.ownerUid) {
+            syncTargets.push({ uid: targetUser.uid, perm: rec.permission });
+          }
+        } catch {}
+      }
+
+      if (syncTargets.length > 0) {
+        const nowTs = FieldValue.serverTimestamp();
+        await Promise.allSettled(
+          syncTargets.map(async ({ uid, perm }) => {
+            const spaceEntry = {
+              shareId: created.shareId,
+              workspaceId,
+              token: created.token,
+              workspaceName: wsData.name || "Shared Workspace",
+              title: created.data.title || null,
+              scope: created.data.scope || "workspace",
+              effectivePermission: perm,
+              ownerDisplayName:
+                wsData.ownerDisplayName ||
+                user.displayName ||
+                user.email?.split("@")[0] ||
+                "Workspace Owner",
+              ownerAvatarUrl: wsData.ownerAvatarUrl || user.decodedToken?.picture || null,
+              itemCount: 0,
+              lastVisitedAt: nowTs,
+              visitedAt: nowTs,
+            };
+            await Promise.all([
+              adminDb.collection("users").doc(uid).collection("recentSpaces").doc(existing.id).delete().catch(() => {}),
+              adminDb.collection("users").doc(uid).collection("recentShares").doc(existing.id).delete().catch(() => {}),
+              adminDb.collection("users").doc(uid).collection("recentSpaces").doc(created.shareId).set(spaceEntry, { merge: true }),
+              adminDb.collection("users").doc(uid).collection("recentShares").doc(created.shareId).set(spaceEntry, { merge: true }),
+            ]);
+          })
+        );
+      }
+    }
 
     const currentUserInfo = {
       uid: user.uid,

@@ -34,6 +34,7 @@ interface CalendarViewProps {
   loading?: boolean;
   canManage: boolean;
   onPinToggle: (item: ClipboardItem) => void;
+  onItemCreated?: (item: ClipboardItem) => void;
   onItemUpdated: (item: ClipboardItem) => void;
   onItemDeleted: (id: string) => void;
   onPasteCapture: (dateString: string) => void;
@@ -53,6 +54,7 @@ export function CalendarView({
   loading = false,
   canManage,
   onPinToggle,
+  onItemCreated,
   onItemUpdated,
   onItemDeleted,
   onPasteCapture,
@@ -273,6 +275,9 @@ export function CalendarView({
           isOpen={Boolean(deletingItem)}
           onClose={() => setDeletingItem(null)}
           onItemDeleted={onItemDeleted}
+          onDeleteError={(deletedSnapshot) => {
+            if (onItemCreated) onItemCreated(deletedSnapshot);
+          }}
           customDeleteUrl={customDeleteUrl}
         />
       )}

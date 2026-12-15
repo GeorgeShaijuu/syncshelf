@@ -20,10 +20,12 @@ import {
 } from "@/lib/validation/team";
 import { StoredAuditLog } from "@/lib/audit/audit-logger";
 import { getAuthHeaders } from "@/features/auth/auth-helpers";
+import { collection, orderBy, query, onSnapshot } from "firebase/firestore";
+import { getFirestoreDb } from "@/lib/firebase/client";
 import {
   getClientCachedData,
   setClientCachedData,
-  invalidateClientCache,
+  subscribeClientCache,
 } from "@/lib/cache/client-cache";
 import { MembersTable } from "./members-table";
 import { InvitesList } from "./invites-list";
@@ -77,9 +79,26 @@ export function TeamManagementView({ workspace, initialTab = "members" }: TeamMa
 
   const isOwner = workspace.role === "owner";
 
+  const stateRef = React.useRef({ members, invites, auditLogs });
+  stateRef.current = { members, invites, auditLogs };
+
+  const persistTeamCache = React.useCallback(
+    (next: {
+      members?: WorkspaceMemberInfo[];
+      invites?: PublicWorkspaceInvite[];
+      auditLogs?: StoredAuditLog[];
+    }) => {
+      setClientCachedData(cacheKey, {
+        members: next.members ?? stateRef.current.members,
+        invites: next.invites ?? stateRef.current.invites,
+        auditLogs: next.auditLogs ?? stateRef.current.auditLogs,
+      });
+    },
+    [cacheKey]
+  );
+
   const fetchTeamData = React.useCallback(async () => {
-    // Only block with a spinner if we have no cached data to display
-    if (!initialCache && members.length === 0) {
+    if (!initialCache && stateRef.current.members.length === 0) {
       setLoading(true);
     }
     setError(null);
@@ -92,9 +111,9 @@ export function TeamManagementView({ workspace, initialTab = "members" }: TeamMa
         headers,
       });
 
-      let fetchedMembers: WorkspaceMemberInfo[] = members;
-      let fetchedInvites: PublicWorkspaceInvite[] = invites;
-      let fetchedLogs: StoredAuditLog[] = auditLogs;
+      let fetchedMembers: WorkspaceMemberInfo[] = stateRef.current.members;
+      let fetchedInvites: PublicWorkspaceInvite[] = stateRef.current.invites;
+      let fetchedLogs: StoredAuditLog[] = stateRef.current.auditLogs;
 
       if (membersRes.ok) {
         const data = await membersRes.json();
@@ -122,7 +141,6 @@ export function TeamManagementView({ workspace, initialTab = "members" }: TeamMa
         }
       }
 
-      // Store in memory cache for instant future tab returns
       setClientCachedData(cacheKey, {
         members: fetchedMembers,
         invites: fetchedInvites,
@@ -133,11 +151,72 @@ export function TeamManagementView({ workspace, initialTab = "members" }: TeamMa
     } finally {
       setLoading(false);
     }
-  }, [workspace.id, isOwner, cacheKey, initialCache, members, invites, auditLogs]);
+  }, [workspace.id, isOwner, cacheKey, initialCache]);
 
   React.useEffect(() => {
     fetchTeamData();
   }, [fetchTeamData]);
+
+  // Real-time Firestore listener on workspace members subcollection
+  React.useEffect(() => {
+    if (!workspace.id) return;
+    const db = getFirestoreDb();
+    if (!db) return;
+
+    const membersQuery = query(
+      collection(db, "workspaces", workspace.id, "members"),
+      orderBy("joinedAt", "asc")
+    );
+
+    const unsub = onSnapshot(
+      membersQuery,
+      (snapshot) => {
+        const liveMembers: WorkspaceMemberInfo[] = snapshot.docs
+          .filter((d) => d.data()?.status === "active")
+          .map((d) => {
+            const data = d.data();
+            const joinedAtVal = data.joinedAt;
+            let joinedAtIso = new Date().toISOString();
+            if (joinedAtVal && typeof joinedAtVal.toDate === "function") {
+              joinedAtIso = joinedAtVal.toDate().toISOString();
+            } else if (typeof joinedAtVal === "string") {
+              joinedAtIso = joinedAtVal;
+            }
+            return {
+              uid: d.id,
+              role: data.role,
+              status: data.status || "active",
+              joinedAt: joinedAtIso,
+              invitedBy: data.invitedBy || undefined,
+              email: data.email || undefined,
+              displayName: data.displayName || undefined,
+              isOwner: d.id === workspace.ownerUid || data.role === "owner",
+            };
+          });
+
+        setMembers(liveMembers);
+        persistTeamCache({ members: liveMembers });
+        setLoading(false);
+      },
+      () => {}
+    );
+
+    const unsubCache = subscribeClientCache(cacheKey, () => {
+      const updated = getClientCachedData<{
+        members: WorkspaceMemberInfo[];
+        invites: PublicWorkspaceInvite[];
+        auditLogs: StoredAuditLog[];
+      }>(cacheKey);
+      if (!updated) {
+        fetchTeamData();
+      }
+    });
+
+    return () => {
+      unsub();
+      unsubCache();
+    };
+  }, [workspace.id, workspace.ownerUid, cacheKey, persistTeamCache, fetchTeamData]);
 
   return (
     <div className="space-y-6 animate-in fade-in">
@@ -248,25 +327,54 @@ export function TeamManagementView({ workspace, initialTab = "members" }: TeamMa
           workspaceId={workspace.id}
           members={members}
           isOwner={isOwner}
-          onMemberUpdated={(updated) =>
-            setMembers((prev) =>
-              prev.map((m) => (m.uid === updated.uid ? updated : m))
-            )
-          }
-          onMemberRemoved={(uid) =>
-            setMembers((prev) => prev.filter((m) => m.uid !== uid))
-          }
+          onMemberUpdated={(updated) => {
+            setMembers((prev) => {
+              const next = prev.map((m) => (m.uid === updated.uid ? updated : m));
+              persistTeamCache({ members: next });
+              return next;
+            });
+          }}
+          onMemberRemoved={(uid) => {
+            setMembers((prev) => {
+              const next = prev.filter((m) => m.uid !== uid);
+              persistTeamCache({ members: next });
+              return next;
+            });
+          }}
+          onMemberRollback={(previousMember) => {
+            setMembers((prev) => {
+              const exists = prev.some((m) => m.uid === previousMember.uid);
+              const next = exists
+                ? prev.map((m) => (m.uid === previousMember.uid ? previousMember : m))
+                : [...prev, previousMember];
+              persistTeamCache({ members: next });
+              return next;
+            });
+          }}
         />
       ) : activeTab === "invites" ? (
         <InvitesList
           workspaceId={workspace.id}
           invites={invites}
           isOwner={isOwner}
-          onInviteRevoked={(inviteId) =>
-            setInvites((prev) =>
-              prev.map((i) => (i.id === inviteId ? { ...i, status: "revoked" } : i))
-            )
-          }
+          onInviteRevoked={(inviteId) => {
+            setInvites((prev) => {
+              const next = prev.map((i) =>
+                i.id === inviteId ? { ...i, status: "revoked" as const } : i
+              );
+              persistTeamCache({ invites: next });
+              return next;
+            });
+          }}
+          onInviteRevokeRollback={(inviteId) => {
+            setInvites((prev) => {
+              const next = prev.map((i) =>
+                i.id === inviteId ? { ...i, status: "pending" as const } : i
+              );
+              persistTeamCache({ invites: next });
+              return next;
+            });
+          }}
         />
       ) : (
         <AuditLogsView logs={auditLogs} loading={loading} />
@@ -278,7 +386,11 @@ export function TeamManagementView({ workspace, initialTab = "members" }: TeamMa
         workspaceId={workspace.id}
         onClose={() => setInviteModalOpen(false)}
         onInviteCreated={(newInvite) => {
-          setInvites((prev) => [newInvite, ...prev]);
+          setInvites((prev) => {
+            const next = [newInvite, ...prev];
+            persistTeamCache({ invites: next });
+            return next;
+          });
         }}
       />
     </div>

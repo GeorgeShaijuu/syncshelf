@@ -12,6 +12,7 @@ interface EditItemModalProps {
   isOpen: boolean;
   onClose: () => void;
   onItemUpdated: (item: ClipboardItem) => void;
+  onUpdateError?: (previousItem: ClipboardItem, error: string) => void;
   customUpdateUrl?: (item: ClipboardItem) => string;
 }
 
@@ -35,6 +36,7 @@ export function EditItemModal({
   isOpen,
   onClose,
   onItemUpdated,
+  onUpdateError,
   customUpdateUrl,
 }: EditItemModalProps) {
   const [type, setType] = React.useState<ClipboardItemType>("text");
@@ -66,7 +68,7 @@ export function EditItemModal({
 
   if (!isOpen || !item) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
       setError("Title is required.");
@@ -78,54 +80,78 @@ export function EditItemModal({
       return;
     }
 
-    setLoading(true);
-    setError(null);
+    const previousItem = item;
+    const tags = tagsInput
+      .split(",")
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
 
-    try {
-      const headers = await getAuthHeaders();
-      const tags = tagsInput
-        .split(",")
-        .map((t) => t.trim().toLowerCase())
-        .filter(Boolean);
+    const payload: Record<string, any> = {
+      title: title.trim(),
+      tags,
+      isPinned,
+    };
 
-      const payload: Record<string, any> = {
-        title: title.trim(),
-        tags,
-        isPinned,
-      };
+    if (!isMediaItem) {
+      payload.type = type;
+      payload.content = content.trim();
+      if (type === "code") {
+        payload.language = language;
+      }
+    }
 
-      if (!isMediaItem) {
-        payload.type = type;
-        payload.content = content.trim();
-        if (type === "code") {
-          payload.language = language;
+    // 1. Instant optimistic update on the doer's screen
+    const optimisticItem: ClipboardItem = {
+      ...previousItem,
+      title: payload.title,
+      tags,
+      isPinned,
+      ...(isMediaItem
+        ? {}
+        : {
+            type,
+            content: payload.content,
+            language: type === "code" ? language : undefined,
+            contentLength: payload.content.length,
+          }),
+      updatedAt: new Date().toISOString(),
+    };
+
+    onItemUpdated(optimisticItem);
+    onClose();
+
+    // 2. Persist to database in the background; reconcile or roll back on failure
+    (async () => {
+      try {
+        const headers = await getAuthHeaders();
+        const url = customUpdateUrl
+          ? customUpdateUrl(previousItem)
+          : `/api/workspaces/${previousItem.workspaceId}/items/${previousItem.id}`;
+        const res = await fetch(url, {
+          method: "PATCH",
+          headers: {
+            ...headers,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to update clipboard item.");
+        }
+        if (data.item) {
+          onItemUpdated(data.item);
+        }
+      } catch (err: any) {
+        const message = err?.message || "Failed to update item.";
+        console.error("[SyncShelf] Edit persistence error, rolling back:", message);
+        onItemUpdated(previousItem);
+        if (onUpdateError) {
+          onUpdateError(previousItem, message);
         }
       }
-
-      const url = customUpdateUrl
-        ? customUpdateUrl(item)
-        : `/api/workspaces/${item.workspaceId}/items/${item.id}`;
-      const res = await fetch(url, {
-        method: "PATCH",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to update clipboard item.");
-      }
-
-      onItemUpdated(data.item);
-      onClose();
-    } catch (err: any) {
-      setError(err.message || "Failed to update item.");
-    } finally {
-      setLoading(false);
-    }
+    })();
   };
 
   return (
