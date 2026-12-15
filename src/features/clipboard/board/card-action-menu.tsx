@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { ClipboardItem } from "@/lib/validation/item";
 import { getFileDownloadUrl } from "@/features/clipboard/r2-upload-client";
+import { sanitizeHttpUrl } from "@/lib/security/url-sanitizer";
 import { cn } from "@/lib/utils";
 
 interface CardActionMenuProps {
@@ -250,7 +251,7 @@ export function CardActionMenu({
           {/* 4. Open External Link (if link type) */}
           {item.type === "link" && item.content && (
             <a
-              href={item.content}
+              href={sanitizeHttpUrl(item.content)}
               target="_blank"
               rel="noopener noreferrer"
               role="menuitem"

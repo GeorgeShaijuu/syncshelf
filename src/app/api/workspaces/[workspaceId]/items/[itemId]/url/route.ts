@@ -91,6 +91,7 @@ async function handleGetSignedUrl(req: NextRequest, { params }: RouteParams) {
       objectKey: itemData.objectKey,
       expiresIn,
       downloadFileName: isDownload ? itemData.originalFileName || "file" : undefined,
+      contentType: itemData.mimeType,
     });
 
     return NextResponse.json({

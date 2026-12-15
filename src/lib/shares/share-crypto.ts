@@ -109,10 +109,25 @@ export function verifyShareSecret(providedSecret: string, storedHash: string): b
 function getShareEncryptionKey(): Buffer {
   const rawSecret =
     process.env.SHARE_TOKEN_ENCRYPTION_KEY ||
-    process.env.FIREBASE_ADMIN_PRIVATE_KEY ||
-    process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
-    "syncshelf-canonical-share-fallback-key";
-  return crypto.createHash("sha256").update(rawSecret).digest();
+    process.env.FIREBASE_ADMIN_PRIVATE_KEY;
+
+  if (!rawSecret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "[SyncShelf Security] Missing SHARE_TOKEN_ENCRYPTION_KEY or FIREBASE_ADMIN_PRIVATE_KEY in production."
+      );
+    }
+    return crypto
+      .createHash("sha256")
+      .update("syncshelf-dev-only-canonical-share-key")
+      .digest();
+  }
+
+  // Domain-separated SHA-256 key derivation
+  return crypto
+    .createHash("sha256")
+    .update(`syncshelf-share-enc-v1:${rawSecret}`)
+    .digest();
 }
 
 const ENC_PREFIX = "enc_v1:";

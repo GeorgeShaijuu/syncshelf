@@ -16,6 +16,7 @@ import {
 import { ClipboardItem } from "@/lib/validation/item";
 import { getFileDownloadUrl } from "@/features/clipboard/r2-upload-client";
 import { CardActionMenu } from "./card-action-menu";
+import { sanitizeHttpUrl } from "@/lib/security/url-sanitizer";
 import { cn } from "@/lib/utils";
 
 export interface CardBaseProps {
@@ -344,7 +345,7 @@ export function BoardLinkCard({
 
         <div className="flex items-center gap-1">
           <a
-            href={url}
+            href={sanitizeHttpUrl(url)}
             target="_blank"
             rel="noopener noreferrer"
             className="h-6 w-6 rounded-md flex items-center justify-center text-[#77736D] hover:text-[#151515] hover:bg-[#F0ECE1] transition-all cursor-pointer active:scale-90"

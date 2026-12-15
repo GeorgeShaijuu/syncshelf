@@ -1,8 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
+import { z } from "zod";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { toDateSafe } from "@/lib/validation/share";
+
+const recentSpaceSchema = z.object({
+  shareId: z.string().regex(/^[a-zA-Z0-9_-]{4,128}$/, "Invalid shareId"),
+  workspaceId: z.string().max(128).nullable().optional(),
+  token: z.string().min(8).max(256),
+  workspaceName: z.string().max(100).optional(),
+  title: z.string().max(100).nullable().optional(),
+  scope: z.string().max(40).optional(),
+  effectivePermission: z.enum(["viewer", "editor"]).optional(),
+  ownerDisplayName: z.string().max(100).optional(),
+  ownerAvatarUrl: z.string().max(500).nullable().optional(),
+  itemCount: z.number().int().min(0).max(100000).optional(),
+});
 
 /**
  * GET /api/user/recent-spaces
@@ -88,6 +102,14 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
+    const parsed = recentSpaceSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid recent space metadata", details: parsed.error.flatten().fieldErrors },
+        { status: 400 }
+      );
+    }
+
     const {
       shareId,
       workspaceId,
@@ -99,14 +121,7 @@ export async function POST(req: NextRequest) {
       ownerDisplayName,
       ownerAvatarUrl,
       itemCount,
-    } = body;
-
-    if (!shareId || !token) {
-      return NextResponse.json(
-        { error: "Missing required fields: shareId and token" },
-        { status: 400 }
-      );
-    }
+    } = parsed.data;
 
     const adminDb = getAdminDb();
     const now = FieldValue.serverTimestamp();

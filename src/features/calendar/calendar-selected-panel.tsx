@@ -26,6 +26,7 @@ import { formatSelectedDateDisplay, getSelectedDateHeading } from "./calendar-ut
 import { getRelativeTimeString, formatFileSizeShort } from "@/features/clipboard/board/board-card-renderers";
 import { CardActionMenu } from "@/features/clipboard/board/card-action-menu";
 import { ClipboardCardSkeleton } from "@/components/ui/lottie-skeleton";
+import { sanitizeHttpUrl } from "@/lib/security/url-sanitizer";
 import { cn } from "@/lib/utils";
 
 interface CalendarSelectedPanelProps {
@@ -266,7 +267,7 @@ export function CalendarSelectedPanel({
             <span>{timeStr}</span>
             <div className="flex items-center gap-1">
               <a
-                href={url}
+                href={sanitizeHttpUrl(url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Open link"

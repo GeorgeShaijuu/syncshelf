@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import type { ClipboardItem } from "@/lib/validation/item";
 import { getFileDownloadUrl } from "./r2-upload-client";
+import { sanitizeHttpUrl } from "@/lib/security/url-sanitizer";
 
 interface ClipboardCardProps {
   item: ClipboardItem;
@@ -357,7 +358,7 @@ export function ClipboardCard({
           ) : item.type === "link" ? (
             <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
               <a
-                href={item.content || "#"}
+                href={sanitizeHttpUrl(item.content)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline break-all"

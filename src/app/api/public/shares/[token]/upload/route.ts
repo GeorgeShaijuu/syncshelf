@@ -7,9 +7,29 @@ import { verifyShareAccess } from "@/lib/shares/share-auth";
 import { hasR2Config } from "@/lib/env";
 import { createPresignedPutUrl, verifyR2ObjectHead } from "@/lib/r2/signed-urls";
 import { createUploadIntentToken, verifyUploadIntentToken } from "@/lib/r2/intent-token";
-import { isMimeTypeAllowed } from "@/lib/validation/item";
+import { isMimeTypeAllowed, MAX_FILE_SIZE_BYTES } from "@/lib/validation/item";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
 import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
+import { getClientIp } from "@/lib/security/rate-limiter";
+import { limitRequest } from "@/lib/redis/client";
+import { z } from "zod";
+
+const publicSignSchema = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  fileSizeBytes: z.number().int().positive().max(MAX_FILE_SIZE_BYTES),
+  mimeType: z.string().trim().min(1).max(120),
+  type: z.enum(["image", "audio", "video", "file"]),
+});
+
+const publicFinalizeSchema = z.object({
+  intentToken: z.string().min(1),
+  title: z.string().trim().min(1).max(100).optional(),
+  calendarDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+});
 
 interface RouteParams {
   params: Promise<{
@@ -24,6 +44,20 @@ interface RouteParams {
 export async function POST(req: NextRequest, { params }: RouteParams) {
   try {
     const { token } = await params;
+
+    // Rate limit public share uploads per IP (max 25 upload ops/min)
+    const clientIp = getClientIp(req.headers);
+    const rateCheck = await limitRequest({
+      key: `public_upload:${clientIp}`,
+      limit: 25,
+      windowSeconds: 60,
+    });
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "Upload rate limit exceeded. Please wait a minute before uploading more files." },
+        { status: 429, headers: { "Retry-After": rateCheck.resetSeconds.toString() } }
+      );
+    }
 
     const authHeader = req.headers.get("authorization");
     let reqUserUid: string | null = null;
@@ -69,13 +103,18 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const creatorId = reqUserUid || `shared_editor_${authResult.shareId.slice(0, 8)}`;
 
     if (action === "sign") {
-      const { fileName, fileSizeBytes, mimeType, type } = body;
-      if (!fileName || !fileSizeBytes || !mimeType || !type) {
+      const signParse = publicSignSchema.safeParse(body);
+      if (!signParse.success) {
         return NextResponse.json(
-          { error: "Missing required upload parameters (fileName, fileSizeBytes, mimeType, type)" },
+          {
+            error: "Invalid upload parameters or file exceeds 25 MB limit",
+            details: signParse.error.flatten().fieldErrors,
+          },
           { status: 400 }
         );
       }
+
+      const { fileName, fileSizeBytes, mimeType, type } = signParse.data;
 
       if (!isMimeTypeAllowed(type, mimeType)) {
         return NextResponse.json(
@@ -85,7 +124,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       }
 
       const itemId = crypto.randomUUID();
-      const sanitizedFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const sanitizedFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
       const objectKey = `workspaces/${workspaceId}/items/${itemId}/${sanitizedFileName}`;
 
       const uploadUrl = await createPresignedPutUrl({
@@ -102,7 +141,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         expectedSizeBytes: fileSizeBytes,
         expectedMimeType: mimeType,
         type,
-        title: fileName,
+        title: fileName.slice(0, 100),
         tags: [],
         isPinned: false,
         originalFileName: sanitizedFileName,
@@ -119,15 +158,22 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         { status: 200 }
       );
     } else if (action === "finalize") {
-      const { intentToken, title, calendarDate } = body;
-      if (!intentToken) {
-        return NextResponse.json({ error: "Missing intentToken" }, { status: 400 });
+      const finalizeParse = publicFinalizeSchema.safeParse(body);
+      if (!finalizeParse.success) {
+        return NextResponse.json(
+          { error: "Invalid upload finalization payload" },
+          { status: 400 }
+        );
       }
 
-      const verifiedIntent = verifyUploadIntentToken(intentToken);
-      if (!verifiedIntent) {
+      const { intentToken, title, calendarDate } = finalizeParse.data;
+
+      let verifiedIntent;
+      try {
+        verifiedIntent = verifyUploadIntentToken(intentToken);
+      } catch (err: any) {
         return NextResponse.json(
-          { error: "Invalid, expired, or tampered upload intent token" },
+          { error: `Invalid or expired upload intent token: ${err?.message || "verification failed"}` },
           { status: 400 }
         );
       }
@@ -139,16 +185,37 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         );
       }
 
+      if (verifiedIntent.userId !== creatorId) {
+        return NextResponse.json(
+          { error: "Upload intent token was not issued to this collaborator" },
+          { status: 403 }
+        );
+      }
+
       const headResult = await verifyR2ObjectHead({
         objectKey: verifiedIntent.objectKey,
         expectedMimeType: verifiedIntent.expectedMimeType,
         expectedSizeBytes: verifiedIntent.expectedSizeBytes,
       });
 
-      if (!headResult.exists) {
+      if (!headResult.exists || !headResult.valid) {
         return NextResponse.json(
-          { error: "Uploaded file was not found in storage" },
+          { error: headResult.error || "Uploaded file verification failed" },
           { status: 400 }
+        );
+      }
+
+      const itemRef = adminDb
+        .collection("workspaces")
+        .doc(workspaceId)
+        .collection("items")
+        .doc(verifiedIntent.itemId);
+
+      const existing = await itemRef.get();
+      if (existing.exists) {
+        return NextResponse.json(
+          { error: "Clipboard item already exists" },
+          { status: 409 }
         );
       }
 
@@ -172,12 +239,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         tags: [],
       };
 
-      const itemsCollection = adminDb
-        .collection("workspaces")
-        .doc(workspaceId)
-        .collection("items");
-
-      await itemsCollection.doc(verifiedIntent.itemId).set(itemData);
+      await itemRef.set(itemData);
 
       await publishWorkspaceEvent(workspaceId, {
         type: "item:created",

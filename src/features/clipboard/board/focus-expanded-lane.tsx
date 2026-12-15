@@ -24,6 +24,7 @@ import { SyncShelfCat } from "@/components/ui/syncshelf-cat";
 import { ClipboardItem } from "@/lib/validation/item";
 import { getFileDownloadUrl } from "@/features/clipboard/r2-upload-client";
 import { getRelativeTimeString, formatFileSizeShort } from "./board-card-renderers";
+import { sanitizeHttpUrl } from "@/lib/security/url-sanitizer";
 import { cn } from "@/lib/utils";
 
 interface FocusExpandedLaneProps {
@@ -267,7 +268,7 @@ export function FocusExpandedLane({
             <span className="text-xs text-[#77736D] font-medium mr-1">{timeStr}</span>
 
             <a
-              href={url}
+              href={sanitizeHttpUrl(url)}
               target="_blank"
               rel="noopener noreferrer"
               className="h-7 w-7 rounded-lg flex items-center justify-center text-[#77736D] hover:text-[#151515] hover:bg-[#F0ECE1] active:scale-90 transition-all cursor-pointer"

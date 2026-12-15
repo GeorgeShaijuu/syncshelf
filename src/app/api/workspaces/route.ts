@@ -131,12 +131,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result.workspace, { status: 201 });
   } catch (error) {
     console.error("[SyncShelf API] Error creating workspace:", error);
-    const details =
-      error instanceof Error ? error.message : "Internal server error occurred while creating workspace.";
     return NextResponse.json(
       {
         error: "Internal server error occurred while creating workspace.",
-        details,
+        ...(process.env.NODE_ENV !== "production" && error instanceof Error
+          ? { details: error.message }
+          : {}),
       },
       { status: 500 }
     );

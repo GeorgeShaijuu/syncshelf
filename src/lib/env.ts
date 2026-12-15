@@ -147,26 +147,27 @@ export function getAppBaseUrl(req?: { nextUrl?: { origin?: string }; headers?: H
     return configuredUrl.replace(/\/$/, "");
   }
 
-  // 2. Derive dynamically from request headers if available (Vercel / Cloudflare edge proxies)
+  // 2. Trusted Vercel deployment URL if running on Vercel
+  if (process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}`.replace(/\/$/, "");
+  }
+
+  // 3. Validated forwarded headers from trusted reverse proxy
   if (req && "headers" in req && req.headers) {
-    const forwardedHost = req.headers.get("x-forwarded-host");
-    const forwardedProto = req.headers.get("x-forwarded-proto") || "https";
-    if (forwardedHost) {
+    const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const rawProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+    const forwardedProto = rawProto === "http" ? "http" : "https";
+    if (forwardedHost && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(forwardedHost)) {
       return `${forwardedProto}://${forwardedHost}`.replace(/\/$/, "");
     }
   }
 
-  // 3. Fallback to Next.js request origin if available
+  // 4. Fallback to Next.js request origin if available
   if (req && "nextUrl" in req && req.nextUrl?.origin) {
     const origin = req.nextUrl.origin;
     if (origin && !origin.includes("0.0.0.0")) {
       return origin.replace(/\/$/, "");
     }
-  }
-
-  // 4. Vercel deployment URL injected by Vercel platform
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`.replace(/\/$/, "");
   }
 
   // 5. Development / testing default fallback

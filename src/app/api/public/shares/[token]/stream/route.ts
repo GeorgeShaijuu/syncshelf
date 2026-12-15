@@ -5,6 +5,8 @@ import { verifyShareAccess } from "@/lib/shares/share-auth";
 import { toDateSafe, PublicClipboardItem } from "@/lib/validation/share";
 import { isR2Configured } from "@/lib/r2/client";
 import { createPresignedGetUrl } from "@/lib/r2/signed-urls";
+import { getClientIp } from "@/lib/security/rate-limiter";
+import { limitRequest } from "@/lib/redis/client";
 
 interface RouteParams {
   params: Promise<{
@@ -22,6 +24,22 @@ export const maxDuration = 60;
  * to avoid duplicate Firestore reads & R2 URL presigning.
  */
 export async function GET(req: NextRequest, { params }: RouteParams) {
+  const clientIp = getClientIp(req.headers);
+  const rateCheck = await limitRequest({
+    key: `public_stream:${clientIp}`,
+    limit: 30,
+    windowSeconds: 60,
+  });
+  if (!rateCheck.success) {
+    return new Response(JSON.stringify({ error: "Too many stream connections" }), {
+      status: 429,
+      headers: {
+        "Content-Type": "application/json",
+        "Retry-After": rateCheck.resetSeconds.toString(),
+      },
+    });
+  }
+
   const { token } = await params;
   const skipInit = req.nextUrl.searchParams.get("skipInit") === "1";
 
@@ -247,6 +265,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                 objectKey,
                 expiresIn: 300,
                 downloadFileName: fileName,
+                contentType: item.mimeType,
               });
             } catch (err) {
               console.error(
@@ -359,6 +378,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
+      "Referrer-Policy": "no-referrer",
+      "X-Robots-Tag": "noindex, nofollow, noarchive",
     },
   });
 }

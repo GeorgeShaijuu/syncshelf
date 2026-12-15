@@ -160,6 +160,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                 objectKey,
                 expiresIn: 300,
                 downloadFileName: fileName,
+                contentType: item.mimeType,
               });
             } catch (err) {
               console.error(
@@ -225,6 +226,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                 objectKey,
                 expiresIn: 300,
                 downloadFileName: fileName,
+                contentType: item.mimeType,
               });
             } catch (err) {
               console.error(

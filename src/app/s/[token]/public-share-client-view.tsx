@@ -56,6 +56,7 @@ import {
   setClientCachedData,
   invalidateClientCache,
 } from "@/lib/cache/client-cache";
+import { sanitizeHttpUrl } from "@/lib/security/url-sanitizer";
 import { cn } from "@/lib/utils";
 
 interface PublicShareClientViewProps {
@@ -1344,7 +1345,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
                                     {item.url}
                                   </span>
                                   <a
-                                    href={item.url}
+                                    href={sanitizeHttpUrl(item.url)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="flex items-center gap-1 text-[11px] font-medium text-[#24211F] hover:text-[#F58B35] transition-colors shrink-0"

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { verifyShareAccess } from "@/lib/shares/share-auth";
 import { getWorkspaceEventVersion } from "@/lib/realtime/workspace-events";
+import { getClientIp } from "@/lib/security/rate-limiter";
+import { limitRequest } from "@/lib/redis/client";
 
 interface RouteParams {
   params: Promise<{
@@ -18,6 +20,25 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
+    const clientIp = getClientIp(req.headers);
+    const rateCheck = await limitRequest({
+      key: `public_events:${clientIp}`,
+      limit: 60,
+      windowSeconds: 60,
+    });
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "Too many event checks" },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": rateCheck.resetSeconds.toString(),
+          },
+        }
+      );
+    }
+
     const { token } = await params;
 
     const authHeader = req.headers.get("authorization");

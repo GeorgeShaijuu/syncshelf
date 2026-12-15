@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isDangerousUriScheme } from "@/lib/security/url-sanitizer";
 
 export const clipboardItemTypeSchema = z.enum([
   "text",
@@ -63,6 +64,13 @@ export const ALL_ALLOWED_MIME_TYPES = [
   ...ALLOWED_FILE_MIME_TYPES,
 ] as const;
 
+const BLOCKED_SCRIPT_MIME_TYPES = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "application/javascript",
+  "text/javascript",
+]);
+
 /**
  * Checks whether the given MIME type is permitted for the given item type.
  */
@@ -71,6 +79,9 @@ export function isMimeTypeAllowed(
   mimeType: string
 ): boolean {
   const normalized = mimeType.split(";")[0].trim().toLowerCase();
+  if (BLOCKED_SCRIPT_MIME_TYPES.has(normalized)) {
+    return false;
+  }
   switch (type) {
     case "image":
       return (ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(normalized);
@@ -102,29 +113,39 @@ export function inferItemTypeFromMime(
   return "file";
 }
 
-export const createItemSchema = z.object({
-  type: clipboardItemTypeSchema,
-  title: z
-    .string()
-    .trim()
-    .min(1, "Title is required")
-    .max(100, "Title cannot exceed 100 characters"),
-  content: z
-    .string()
-    .min(1, "Content cannot be empty")
-    .max(50000, "Content cannot exceed 50,000 characters"),
-  language: z.string().trim().max(30).optional(),
-  calendarDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid calendar date format (YYYY-MM-DD)")
-    .optional(),
-  tags: z
-    .array(z.string().trim().min(1).max(30))
-    .max(10, "Maximum of 10 tags allowed")
-    .optional()
-    .default([]),
-  isPinned: z.boolean().optional().default(false),
-});
+export const createItemSchema = z
+  .object({
+    type: clipboardItemTypeSchema,
+    title: z
+      .string()
+      .trim()
+      .min(1, "Title is required")
+      .max(100, "Title cannot exceed 100 characters"),
+    content: z
+      .string()
+      .min(1, "Content cannot be empty")
+      .max(50000, "Content cannot exceed 50,000 characters"),
+    language: z.string().trim().max(30).optional(),
+    calendarDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid calendar date format (YYYY-MM-DD)")
+      .optional(),
+    tags: z
+      .array(z.string().trim().min(1).max(30))
+      .max(10, "Maximum of 10 tags allowed")
+      .optional()
+      .default([]),
+    isPinned: z.boolean().optional().default(false),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === "link" && isDangerousUriScheme(data.content)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Unsafe URL scheme is not allowed",
+        path: ["content"],
+      });
+    }
+  });
 
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 
@@ -156,6 +177,15 @@ export const updateItemSchema = z
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one field must be provided to update",
+  })
+  .superRefine((data, ctx) => {
+    if (data.content && isDangerousUriScheme(data.content)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Unsafe URL scheme is not allowed",
+        path: ["content"],
+      });
+    }
   });
 
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;

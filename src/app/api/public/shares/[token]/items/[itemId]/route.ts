@@ -6,6 +6,8 @@ import { verifyShareAccess } from "@/lib/shares/share-auth";
 import { updateItemSchema } from "@/lib/validation/item";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
 import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
+import { hasR2Config } from "@/lib/env";
+import { deleteR2Object } from "@/lib/r2/signed-urls";
 
 interface RouteParams {
   params: Promise<{
@@ -235,6 +237,16 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       await shareRef.update({
         itemIds: FieldValue.arrayRemove(itemId),
       });
+    }
+
+    const itemData = itemSnap.data();
+    const objectKey = itemData?.objectKey || itemData?.r2ObjectKey;
+    if (typeof objectKey === "string" && objectKey.startsWith(`workspaces/${workspaceId}/`) && hasR2Config()) {
+      try {
+        await deleteR2Object({ objectKey });
+      } catch (r2Error) {
+        console.error("[SyncShelf Public Shares API] Non-fatal R2 cleanup error:", r2Error);
+      }
     }
 
     await itemRef.delete();

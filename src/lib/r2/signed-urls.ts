@@ -18,7 +18,18 @@ export interface CreatePresignedGetOptions {
   objectKey: string;
   expiresIn?: number; // seconds, default 3600 (1 hour)
   downloadFileName?: string;
+  contentType?: string;
 }
+
+const SCRIPTABLE_INLINE_MIMES = new Set([
+  "image/svg+xml",
+  "text/html",
+  "application/xhtml+xml",
+  "application/xml",
+  "text/xml",
+  "application/javascript",
+  "text/javascript",
+]);
 
 export interface VerifyHeadResult {
   exists: boolean;
@@ -57,18 +68,23 @@ export async function createPresignedGetUrl({
   objectKey,
   expiresIn = 3600,
   downloadFileName,
+  contentType,
 }: CreatePresignedGetOptions): Promise<string> {
   const client = getR2Client();
   const bucket = getR2BucketName();
 
+  const normalizedMime = (contentType || "").split(";")[0].trim().toLowerCase();
+  const mustForceAttachment = SCRIPTABLE_INLINE_MIMES.has(normalizedMime);
+  const safeName = (downloadFileName || objectKey.split("/").pop() || "file")
+    .replace(/[\r\n"/\\]/g, "_")
+    .slice(0, 180);
+
   const command = new GetObjectCommand({
     Bucket: bucket,
     Key: objectKey,
-    ...(downloadFileName
+    ...(downloadFileName || mustForceAttachment
       ? {
-          ResponseContentDisposition: `attachment; filename="${encodeURIComponent(
-            downloadFileName
-          )}"`,
+          ResponseContentDisposition: `attachment; filename="${encodeURIComponent(safeName)}"`,
         }
       : {
           ResponseContentDisposition: "inline",

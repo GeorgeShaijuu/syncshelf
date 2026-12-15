@@ -4,6 +4,7 @@ import type { DecodedIdToken } from "firebase-admin/auth";
 export interface AuthenticatedUser {
   uid: string;
   email?: string;
+  emailVerified?: boolean;
   displayName?: string;
   decodedToken: DecodedIdToken;
 }
@@ -27,9 +28,12 @@ export async function verifyAuthToken(authHeader: string | null | undefined): Pr
   try {
     const adminAuth = getAdminAuth();
     const decodedToken = await adminAuth.verifyIdToken(token);
+    // Reject unverified email claims from being matched against invited recipient emails
+    const emailVerified = decodedToken.email_verified;
     return {
       uid: decodedToken.uid,
-      email: decodedToken.email,
+      email: emailVerified === false ? undefined : decodedToken.email,
+      emailVerified,
       displayName: decodedToken.name,
       decodedToken,
     };

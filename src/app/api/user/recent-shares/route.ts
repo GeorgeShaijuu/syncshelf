@@ -1,8 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
+import { z } from "zod";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { toDateSafe } from "@/lib/validation/share";
+
+const recentShareSchema = z.object({
+  shareId: z.string().regex(/^[a-zA-Z0-9_-]{4,128}$/, "Invalid shareId"),
+  token: z.string().min(8).max(256),
+  workspaceName: z.string().max(100).optional(),
+  title: z.string().max(100).nullable().optional(),
+  scope: z.string().max(40).optional(),
+  effectivePermission: z.enum(["viewer", "editor"]).optional(),
+});
 
 /**
  * GET /api/user/recent-shares
@@ -70,14 +80,15 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const { shareId, token, workspaceName, title, scope, effectivePermission } = body;
-
-    if (!shareId || !token) {
+    const parsed = recentShareSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Missing shareId or token" },
+        { error: "Invalid recent share payload", details: parsed.error.flatten().fieldErrors },
         { status: 400 }
       );
     }
+
+    const { shareId, token, workspaceName, title, scope, effectivePermission } = parsed.data;
 
     const adminDb = getAdminDb();
     const docRef = adminDb
