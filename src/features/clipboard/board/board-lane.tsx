@@ -292,16 +292,16 @@ export function BoardLane({
           : "border-[#E7E0D2]"
       )}
     >
-      {/* Small Shelf Cat perched on top of this shelf in the shelf's color */}
-      <div className="absolute -top-[22px] left-1/2 -translate-x-1/2 z-20">
+      {/* Shelf Cat perched on the right end of this shelf in the shelf's color */}
+      <div className="absolute -top-[48px] right-4 z-20">
         <SyncShelfCat
-          size="sm"
+          size="shelf"
           palette={lane.catPalette}
           reactionTrigger={shelfReactionTick}
           isActive={isActiveLane}
           moods={lane.catMoods}
           ariaLabel={`${lane.title} shelf cat`}
-          title={`${lane.title} shelf cat — click shelf or cat`}
+          title={`${lane.title} shelf cat — hover to blink, click to react`}
           onCatClick={(e) => {
             e.stopPropagation();
             if (onSelectLane) onSelectLane(lane.id);

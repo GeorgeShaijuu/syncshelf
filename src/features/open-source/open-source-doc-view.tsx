@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   GitBranch,
+  Heart,
 } from "lucide-react";
 import { SyncShelfCat } from "@/components/ui/syncshelf-cat";
 
@@ -21,7 +22,11 @@ const DOC_SECTIONS = [
   { id: "contributing", label: "Contributing" },
 ];
 
-export function OpenSourceDocView() {
+export function OpenSourceDocView({
+  maxWidthClass = "max-w-5xl",
+}: {
+  maxWidthClass?: string;
+}) {
   const [copiedClone, setCopiedClone] = React.useState(false);
 
   const handleCopyClone = async () => {
@@ -35,10 +40,10 @@ export function OpenSourceDocView() {
   };
 
   return (
-    <div className="w-full max-w-5xl mx-auto pb-10 animate-in fade-in-50 duration-200">
+    <div className={`w-full ${maxWidthClass} mx-auto pb-10 animate-in fade-in-50 duration-200`}>
       <div className="flex flex-col lg:flex-row items-start gap-8">
         {/* Left Documentation Outline Sidebar (desktop) / Jump Strip (mobile) */}
-        <aside className="w-full lg:w-52 shrink-0 lg:sticky lg:top-6 space-y-4">
+        <aside className="w-full lg:w-52 shrink-0 lg:sticky lg:top-24 space-y-4">
           <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#817A72] px-1">
             <FileText className="h-3.5 w-3.5 text-[#F58B35]" />
             <span>Documentation</span>
@@ -311,10 +316,21 @@ npm run dev`}</code>
                   "cozy ♥ mit licensed",
                 ]}
                 ariaLabel="Interact with the SyncShelf documentation cat"
-                title="Hover or click me"
+                title="Hover or click me — hover to blink"
               />
             </div>
           </section>
+
+          {/* Small Document Colophon */}
+          <footer className="pt-5 border-t border-[#EDE5D9]/80 flex items-center justify-center sm:justify-between gap-2 text-[11.5px] text-[#817A72]">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Heart className="h-3 w-3 text-[#EE624E] fill-[#EE624E] shrink-0" aria-hidden="true" />
+              <span>Made with love by the last two benches of MCAB</span>
+            </span>
+            <span className="hidden sm:inline text-[#AAA197] font-mono text-[11px]">
+              syncshelf &bull; mit
+            </span>
+          </footer>
         </article>
       </div>
     </div>

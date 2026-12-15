@@ -519,7 +519,7 @@ export function BoardCanvas({
             onWheel={handleWheel}
             onClick={() => setActiveLaneId(null)}
             className={cn(
-              "board-canvas-bg flex-1 min-h-0 w-full overflow-x-auto overflow-y-hidden px-3 pt-9 sm:pt-10 pb-2 sm:pb-3 flex items-start gap-4 sm:gap-5 md:gap-6 no-scrollbar",
+              "board-canvas-bg flex-1 min-h-0 w-full overflow-x-auto overflow-y-hidden px-3 pt-16 sm:pt-[70px] pb-2 sm:pb-3 flex items-start gap-4 sm:gap-5 md:gap-6 no-scrollbar",
               hasLeftRail ? "md:pl-20 md:pr-12" : "md:px-6",
               activeTool === "hand"
                 ? isMouseDown

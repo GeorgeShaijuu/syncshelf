@@ -31,7 +31,7 @@ const DEFAULT_MOODS = [
 ];
 
 interface SyncShelfCatProps {
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "shelf" | "lg";
   palette?: CatPalette;
   reactionTrigger?: number;
   isActive?: boolean;
@@ -109,7 +109,9 @@ export function SyncShelfCat({
       ? { width: 40, height: 34 }
       : size === "md"
       ? { width: 58, height: 52 }
-      : { width: 78, height: 70 };
+      : size === "shelf"
+      ? { width: 80, height: 68 }
+      : { width: 82, height: 74 };
 
   const strokeColor = palette.stroke || "#24211F";
   const glyph =
@@ -129,6 +131,8 @@ export function SyncShelfCat({
             "pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full border border-[#EDE5D9] bg-[#FFFEFA] font-semibold text-[#24211F] shadow-[0_4px_12px_rgba(36,33,31,0.12)] whitespace-nowrap transition-all duration-200 z-30",
             size === "sm"
               ? "bottom-full mb-0.5 px-2 py-0.5 text-[9.5px]"
+              : size === "shelf"
+              ? "bottom-full mb-0.5 px-2.5 py-0.5 text-[10px]"
               : "bottom-full mb-1.5 px-2.5 py-1 text-[11px]",
             isReacting || isHovered
               ? "opacity-100 translate-y-0 scale-100"
@@ -309,12 +313,22 @@ export function SyncShelfCat({
               />
             </>
           ) : isHovered ? (
-            /* Warm Hover Look (perked bright eyes) */
+            /* Blinking Eyes on Hover */
             <>
-              <circle cx="31" cy="28.8" r="3.2" fill={strokeColor} />
-              <circle cx="30" cy="27.6" r="1.1" fill="#FFFEFA" />
-              <circle cx="49" cy="28.8" r="3.2" fill={strokeColor} />
-              <circle cx="48" cy="27.6" r="1.1" fill="#FFFEFA" />
+              <g
+                style={{ transformOrigin: "31px 29px" }}
+                className="animate-cat-blink"
+              >
+                <circle cx="31" cy="29" r="3" fill={strokeColor} />
+                <circle cx="30" cy="27.8" r="1" fill="#FFFEFA" />
+              </g>
+              <g
+                style={{ transformOrigin: "49px 29px" }}
+                className="animate-cat-blink"
+              >
+                <circle cx="49" cy="29" r="3" fill={strokeColor} />
+                <circle cx="48" cy="27.8" r="1" fill="#FFFEFA" />
+              </g>
             </>
           ) : (
             /* Resting Eyes */

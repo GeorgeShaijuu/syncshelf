@@ -385,18 +385,18 @@ export function FocusExpandedLane({
   return (
     <div
       onClick={() => setShelfReactionTick((t) => t + 1)}
-      className="relative flex-1 min-w-0 min-h-0 h-full pt-5 flex flex-col select-none animate-in fade-in-50 duration-200"
+      className="relative flex-1 min-w-0 min-h-0 h-full pt-12 flex flex-col select-none animate-in fade-in-50 duration-200"
     >
-      {/* Matching Shelf Cat perched on top of the expanded shelf */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 z-20">
+      {/* Matching Shelf Cat perched on the right end of the expanded shelf */}
+      <div className="absolute top-0 right-5 z-20">
         <SyncShelfCat
-          size="sm"
+          size="shelf"
           palette={lane.catPalette}
           reactionTrigger={shelfReactionTick}
           isActive={true}
           moods={lane.catMoods}
           ariaLabel={`${lane.title} focused shelf cat`}
-          title={`${lane.title} shelf cat — click shelf or cat`}
+          title={`${lane.title} shelf cat — hover to blink, click to react`}
           onCatClick={(e) => e.stopPropagation()}
         />
       </div>
