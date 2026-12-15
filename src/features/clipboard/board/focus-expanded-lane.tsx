@@ -20,6 +20,7 @@ import {
 import { LaneDefinition } from "./board-lane";
 import { CardActionMenu } from "./card-action-menu";
 import { LaneActionMenu } from "./lane-action-menu";
+import { SyncShelfCat } from "@/components/ui/syncshelf-cat";
 import { ClipboardItem } from "@/lib/validation/item";
 import { getFileDownloadUrl } from "@/features/clipboard/r2-upload-client";
 import { getRelativeTimeString, formatFileSizeShort } from "./board-card-renderers";
@@ -52,6 +53,7 @@ export function FocusExpandedLane({
 }: FocusExpandedLaneProps) {
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [playingAudioId, setPlayingAudioId] = React.useState<string | null>(null);
+  const [shelfReactionTick, setShelfReactionTick] = React.useState(0);
 
   const handleCopy = async (e: React.MouseEvent, item: ClipboardItem) => {
     e.stopPropagation();
@@ -380,7 +382,25 @@ export function FocusExpandedLane({
   };
 
   return (
-    <div className="clay-surface flex-1 min-w-0 min-h-0 h-full p-3.5 sm:p-5 lg:p-6 flex flex-col gap-3 sm:gap-4 overflow-hidden select-none animate-in fade-in-50 duration-200">
+    <div
+      onClick={() => setShelfReactionTick((t) => t + 1)}
+      className="relative flex-1 min-w-0 min-h-0 h-full pt-5 flex flex-col select-none animate-in fade-in-50 duration-200"
+    >
+      {/* Matching Shelf Cat perched on top of the expanded shelf */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 z-20">
+        <SyncShelfCat
+          size="sm"
+          palette={lane.catPalette}
+          reactionTrigger={shelfReactionTick}
+          isActive={true}
+          moods={lane.catMoods}
+          ariaLabel={`${lane.title} focused shelf cat`}
+          title={`${lane.title} shelf cat — click shelf or cat`}
+          onCatClick={(e) => e.stopPropagation()}
+        />
+      </div>
+
+      <div className="clay-surface flex-1 min-w-0 min-h-0 h-full p-3.5 sm:p-5 lg:p-6 flex flex-col gap-3 sm:gap-4 overflow-hidden">
       {/* 1. Top Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[#EDE5D9]/70 shrink-0">
         {/* Left: "All Lanes" button + Lane Icon + Lane Name + Count */}
@@ -465,6 +485,7 @@ export function FocusExpandedLane({
         ) : (
           items.map((item) => renderExpandedCard(item))
         )}
+      </div>
       </div>
     </div>
   );

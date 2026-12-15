@@ -22,6 +22,7 @@ import {
   BoardFileCard,
 } from "./board-card-renderers";
 import { LaneActionMenu } from "./lane-action-menu";
+import { SyncShelfCat, CatPalette } from "@/components/ui/syncshelf-cat";
 import { ClipboardItem, ClipboardItemType } from "@/lib/validation/item";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +31,8 @@ export interface LaneDefinition {
   title: string;
   badgeContent: React.ReactNode;
   badgeStyle: string;
+  catPalette: CatPalette;
+  catMoods: string[];
 }
 
 export const BOARD_LANES: LaneDefinition[] = [
@@ -38,42 +41,105 @@ export const BOARD_LANES: LaneDefinition[] = [
     title: "Text",
     badgeContent: <Type className="h-3.5 w-3.5 stroke-[2.2]" />,
     badgeStyle: "bg-[#FFE8D6] text-[#A65E26]",
+    catPalette: {
+      body: "#F59E56",
+      ear: "#E88235",
+      earInner: "#FFE8D6",
+      stripe: "#B65C1A",
+      cheek: "#EE624E",
+      tail: "#E88235",
+    },
+    catMoods: ["noted!", "purr~", "jot it down", "cozy ♥"],
   },
   {
     id: "code",
     title: "Codes",
     badgeContent: <Code2 className="h-3.5 w-3.5 stroke-[2.2]" />,
     badgeStyle: "bg-[#EEE4F5] text-[#8A56AC]",
+    catPalette: {
+      body: "#A774CC",
+      ear: "#8A56AC",
+      earInner: "#EEE4F5",
+      stripe: "#5F347D",
+      cheek: "#E06C9F",
+      tail: "#8A56AC",
+    },
+    catMoods: ["0 bugs!", "python ok", "ship it ✦", "purr~"],
   },
   {
     id: "link",
     title: "Links",
     badgeContent: <Link2 className="h-3.5 w-3.5 stroke-[2.2]" />,
     badgeStyle: "bg-[#FFF3D6] text-[#D48B28]",
+    catPalette: {
+      body: "#E6A83A",
+      ear: "#D48B28",
+      earInner: "#FFF3D6",
+      stripe: "#9C6414",
+      cheek: "#EE624E",
+      tail: "#D48B28",
+    },
+    catMoods: ["bookmarked!", "quick link", "purr~", "click ✦"],
   },
   {
     id: "image",
     title: "Images",
     badgeContent: <ImageIcon className="h-3.5 w-3.5 stroke-[2.2]" />,
     badgeStyle: "bg-[#FFE2D9] text-[#E84B35]",
+    catPalette: {
+      body: "#F06E5B",
+      ear: "#E84B35",
+      earInner: "#FFE2D9",
+      stripe: "#AE2B1B",
+      cheek: "#FFB5A7",
+      tail: "#E84B35",
+    },
+    catMoods: ["snapped!", "looks crisp", "purr~", "say cheese ♥"],
   },
   {
     id: "audio",
     title: "Audio",
     badgeContent: <AudioLines className="h-3.5 w-3.5 stroke-[2.2]" />,
     badgeStyle: "bg-[#FFE5E0] text-[#E84B35]",
+    catPalette: {
+      body: "#EC6A80",
+      ear: "#D6455E",
+      earInner: "#FFE5E0",
+      stripe: "#9E243B",
+      cheek: "#FFC2CE",
+      tail: "#D6455E",
+    },
+    catMoods: ["vibing ♪", "purr~", "good beat!", "meow ♪"],
   },
   {
     id: "video",
     title: "Video",
     badgeContent: <Video className="h-3.5 w-3.5 stroke-[2.2]" />,
     badgeStyle: "bg-[#FFE6D9] text-[#F28A32]",
+    catPalette: {
+      body: "#F59442",
+      ear: "#F28A32",
+      earInner: "#FFE6D9",
+      stripe: "#BA5A10",
+      cheek: "#EE624E",
+      tail: "#F28A32",
+    },
+    catMoods: ["roll clip!", "action ✦", "purr~", "watching ♥"],
   },
   {
     id: "file",
     title: "Files",
     badgeContent: <FileText className="h-3.5 w-3.5 stroke-[2.2]" />,
     badgeStyle: "bg-[#FFF4D6] text-[#C4881A]",
+    catPalette: {
+      body: "#D9A438",
+      ear: "#C4881A",
+      earInner: "#FFF4D6",
+      stripe: "#8D5E0C",
+      cheek: "#EE624E",
+      tail: "#C4881A",
+    },
+    catMoods: ["filed safe!", "purr~", "synced ✦", "all tidy ♥"],
   },
 ];
 
@@ -115,6 +181,7 @@ export function BoardLane({
   onMaximiseLane,
 }: BoardLaneProps) {
   const scrollAreaRef = React.useRef<HTMLDivElement | null>(null);
+  const [shelfReactionTick, setShelfReactionTick] = React.useState(0);
 
   const renderCard = (item: ClipboardItem) => {
     switch (lane.id) {
@@ -202,6 +269,7 @@ export function BoardLane({
     <div
       onClick={(e) => {
         e.stopPropagation();
+        setShelfReactionTick((t) => t + 1);
         if (onSelectLane) onSelectLane(lane.id);
       }}
       onWheel={(e) => {
@@ -218,12 +286,28 @@ export function BoardLane({
         }
       }}
       className={cn(
-        "board-lane-container flex flex-col w-[min(86vw,310px)] sm:w-[305px] md:w-[325px] lg:w-[340px] xl:w-[355px] shrink-0 h-full rounded-3xl bg-[#F2ECE3]/80 border p-3 select-none shadow-[inset_0_2px_4px_rgba(0,0,0,0.025),0_1px_2px_rgba(255,255,255,0.7)] transition-all cursor-default",
+        "board-lane-container relative flex flex-col w-[min(86vw,310px)] sm:w-[305px] md:w-[325px] lg:w-[340px] xl:w-[355px] shrink-0 h-full rounded-3xl bg-[#F2ECE3]/80 border p-3 select-none shadow-[inset_0_2px_4px_rgba(0,0,0,0.025),0_1px_2px_rgba(255,255,255,0.7)] transition-all cursor-default",
         isActiveLane
           ? "border-[#F28A32]/60 ring-2 ring-[#F28A32]/25 bg-[#EEE6DC]"
           : "border-[#E7E0D2]"
       )}
     >
+      {/* Small Shelf Cat perched on top of this shelf in the shelf's color */}
+      <div className="absolute -top-[22px] left-1/2 -translate-x-1/2 z-20">
+        <SyncShelfCat
+          size="sm"
+          palette={lane.catPalette}
+          reactionTrigger={shelfReactionTick}
+          isActive={isActiveLane}
+          moods={lane.catMoods}
+          ariaLabel={`${lane.title} shelf cat`}
+          title={`${lane.title} shelf cat — click shelf or cat`}
+          onCatClick={(e) => {
+            e.stopPropagation();
+            if (onSelectLane) onSelectLane(lane.id);
+          }}
+        />
+      </div>
       {/* Lane Header */}
       <div className="flex items-center justify-between px-1.5 py-1.5 mb-2.5 shrink-0">
         <div className="flex items-center gap-2.5">
