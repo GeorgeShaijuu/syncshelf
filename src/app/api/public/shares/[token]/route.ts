@@ -12,6 +12,7 @@ import { getClientIp } from "@/lib/security/rate-limiter";
 import { limitRequest } from "@/lib/redis/client";
 import { isR2Configured } from "@/lib/r2/client";
 import { createPresignedGetUrl } from "@/lib/r2/signed-urls";
+import { normalizeWorkspaceSettings } from "@/lib/validation/workspace";
 
 interface RouteParams {
   params: Promise<{
@@ -368,6 +369,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       workspaceName: workspaceData.name || "SyncShelf Workspace",
       workspaceOwnerName: workspaceData.ownerDisplayName || workspaceData.name || "Workspace Owner",
       workspaceOwnerAvatarUrl: workspaceData.ownerAvatarUrl || null,
+      workspaceSettings: normalizeWorkspaceSettings(workspaceData.settings),
       itemCount: publicItems.length,
       title: shareData.title || undefined,
       createdAt: toDateSafe(shareData.createdAt).toISOString(),

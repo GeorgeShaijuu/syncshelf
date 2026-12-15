@@ -2,7 +2,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { POST, GET } from "@/app/api/workspaces/route";
 import { GET as getWorkspaceById, PATCH as patchWorkspaceById } from "@/app/api/workspaces/[workspaceId]/route";
+import { POST as signUploadPost } from "@/app/api/workspaces/[workspaceId]/uploads/sign/route";
+import { POST as createItemPost } from "@/app/api/workspaces/[workspaceId]/items/route";
 import { createWorkspaceSchema, updateWorkspaceSchema } from "@/lib/validation/workspace";
+import * as envModule from "@/lib/env";
+import * as redisModule from "@/lib/redis/client";
+import * as realtimeModule from "@/lib/realtime/workspace-events";
 import * as tokenModule from "@/lib/auth/verify-id-token";
 import * as adminModule from "@/lib/firebase/admin";
 import * as permissionsModule from "@/lib/authz/permissions";
@@ -447,6 +452,213 @@ describe("Workspace Business Rules & API Handlers", () => {
         }),
         mockTransaction
       );
+    });
+
+    it("validates and persists maxUploadSizeMb slider (1-25 MB) and disabledTypes toggles", async () => {
+      expect(updateWorkspaceSchema.safeParse({ maxUploadSizeMb: 10 }).success).toBe(true);
+      expect(updateWorkspaceSchema.safeParse({ maxUploadSizeMb: 26 }).success).toBe(false);
+      expect(updateWorkspaceSchema.safeParse({ maxUploadSizeMb: 0 }).success).toBe(false);
+      expect(updateWorkspaceSchema.safeParse({ disabledTypes: ["video", "audio"] }).success).toBe(true);
+      expect(updateWorkspaceSchema.safeParse({}).success).toBe(false);
+
+      vi.spyOn(tokenModule, "verifyAuthToken").mockResolvedValue({
+        uid: "owner_uid",
+        email: "owner@example.com",
+        decodedToken: {} as unknown as tokenModule.AuthenticatedUser["decodedToken"],
+      });
+      vi.spyOn(permissionsModule, "getWorkspaceMemberRole").mockResolvedValue("owner");
+      vi.spyOn(auditModule, "logAuditEvent").mockResolvedValue("log_settings_1");
+      vi.spyOn(realtimeModule, "publishWorkspaceEvent").mockResolvedValue(1);
+
+      const transactionUpdates: Array<{ ref: unknown; data: Record<string, unknown> }> = [];
+      const mockTransaction = {
+        get: vi.fn().mockResolvedValue({
+          exists: true,
+          data: () => ({
+            name: "Engineering Shelf",
+            ownerUid: "owner_uid",
+            settings: { maxUploadSizeMb: 25, disabledTypes: [] },
+          }),
+        }),
+        update: vi.fn().mockImplementation((ref, data) => {
+          transactionUpdates.push({ ref, data });
+        }),
+      };
+
+      const mockDb = {
+        collection: vi.fn().mockReturnValue({
+          doc: vi.fn().mockImplementation((id: string) => ({
+            id,
+            collection: vi.fn().mockReturnValue({
+              doc: vi.fn().mockImplementation((subId: string) => ({ id: subId })),
+            }),
+          })),
+        }),
+        runTransaction: vi.fn().mockImplementation(async (cb) => cb(mockTransaction)),
+      };
+      vi.spyOn(adminModule, "getAdminDb").mockReturnValue(mockDb as unknown as ReturnType<typeof adminModule.getAdminDb>);
+
+      const req = new NextRequest("http://localhost:3000/api/workspaces/ws_123", {
+        method: "PATCH",
+        headers: { authorization: "Bearer valid_token" },
+        body: JSON.stringify({
+          maxUploadSizeMb: 12,
+          disabledTypes: ["video", "audio"],
+        }),
+      });
+
+      const res = await patchWorkspaceById(req, {
+        params: Promise.resolve({ workspaceId: "ws_123" }),
+      });
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.settings).toEqual({
+        maxUploadSizeMb: 12,
+        disabledTypes: ["video", "audio"],
+      });
+      expect(data.storage.maxUploadSizeMb).toBe(12);
+      expect(data.storage.maxUploadSizeBytes).toBe(12 * 1024 * 1024);
+    });
+  });
+
+  describe("Workspace Admin Settings Enforcement on Uploads & Items", () => {
+    it("resolves ownerDisplayName instead of exposing raw ownerUid on workspace GET", async () => {
+      vi.spyOn(tokenModule, "verifyAuthToken").mockResolvedValue({
+        uid: "member_uid",
+        email: "member@example.com",
+        decodedToken: {} as unknown as tokenModule.AuthenticatedUser["decodedToken"],
+      });
+      vi.spyOn(permissionsModule, "getWorkspaceMemberRole").mockResolvedValue("editor");
+
+      const mockDb = {
+        collection: vi.fn().mockReturnValue({
+          doc: vi.fn().mockReturnValue({
+            get: vi.fn().mockResolvedValue({
+              exists: true,
+              data: () => ({
+                name: "Backbenchers Lab",
+                ownerUid: "raw_secret_uid_999",
+                memberCount: 2,
+                settings: { maxUploadSizeMb: 8, disabledTypes: ["video"] },
+                createdAt: { toDate: () => new Date("2026-01-01T00:00:00Z") },
+              }),
+            }),
+          }),
+        }),
+      };
+      vi.spyOn(adminModule, "getAdminDb").mockReturnValue(mockDb as unknown as ReturnType<typeof adminModule.getAdminDb>);
+      vi.spyOn(adminModule, "getAdminAuth").mockReturnValue({
+        getUser: vi.fn().mockResolvedValue({
+          displayName: "George Shaiju",
+          email: "george@example.com",
+        }),
+      } as unknown as ReturnType<typeof adminModule.getAdminAuth>);
+
+      const req = new NextRequest("http://localhost:3000/api/workspaces/ws_123", {
+        headers: { authorization: "Bearer valid_token" },
+      });
+      const res = await getWorkspaceById(req, {
+        params: Promise.resolve({ workspaceId: "ws_123" }),
+      });
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.ownerDisplayName).toBe("George Shaiju");
+      expect(data.settings).toEqual({ maxUploadSizeMb: 8, disabledTypes: ["video"] });
+      expect(data.storage.maxUploadSizeLabel).toBe("8 MB");
+    });
+
+    it("rejects file upload when size exceeds workspace maxUploadSizeMb or type is disabled", async () => {
+      vi.spyOn(tokenModule, "verifyAuthToken").mockResolvedValue({
+        uid: "editor_uid",
+        email: "editor@example.com",
+        decodedToken: {} as unknown as tokenModule.AuthenticatedUser["decodedToken"],
+      });
+      vi.spyOn(redisModule, "limitRequest").mockResolvedValue({
+        success: true,
+        limit: 30,
+        remaining: 29,
+        resetSeconds: 60,
+        source: "memory",
+      });
+      vi.spyOn(permissionsModule, "getWorkspaceMemberRole").mockResolvedValue("editor");
+      vi.spyOn(envModule, "hasR2Config").mockReturnValue(true);
+
+      const mockDb = {
+        collection: vi.fn().mockReturnValue({
+          doc: vi.fn().mockReturnValue({
+            get: vi.fn().mockResolvedValue({
+              exists: true,
+              data: () => ({
+                settings: { maxUploadSizeMb: 5, disabledTypes: ["video"] },
+              }),
+            }),
+          }),
+        }),
+      };
+      vi.spyOn(adminModule, "getAdminDb").mockReturnValue(mockDb as unknown as ReturnType<typeof adminModule.getAdminDb>);
+
+      // Case 1: Disabled shelf type ("video")
+      const disabledReq = new NextRequest("http://localhost:3000/api/workspaces/ws_123/uploads/sign", {
+        method: "POST",
+        headers: { authorization: "Bearer valid_token" },
+        body: JSON.stringify({
+          fileName: "clip.mp4",
+          fileSize: 1024,
+          mimeType: "video/mp4",
+          type: "video",
+        }),
+      });
+      const disabledRes = await signUploadPost(disabledReq, {
+        params: Promise.resolve({ workspaceId: "ws_123" }),
+      });
+      expect(disabledRes.status).toBe(403);
+
+      // Case 2: Over workspace 5 MB cap (6 MB image)
+      const oversizeReq = new NextRequest("http://localhost:3000/api/workspaces/ws_123/uploads/sign", {
+        method: "POST",
+        headers: { authorization: "Bearer valid_token" },
+        body: JSON.stringify({
+          fileName: "photo.png",
+          fileSize: 6 * 1024 * 1024,
+          mimeType: "image/png",
+          type: "image",
+        }),
+      });
+      const oversizeRes = await signUploadPost(oversizeReq, {
+        params: Promise.resolve({ workspaceId: "ws_123" }),
+      });
+      expect(oversizeRes.status).toBe(400);
+
+      // Case 3: Disabled type on item creation ("code")
+      const mockDbCodeDisabled = {
+        collection: vi.fn().mockReturnValue({
+          doc: vi.fn().mockReturnValue({
+            get: vi.fn().mockResolvedValue({
+              exists: true,
+              data: () => ({
+                settings: { maxUploadSizeMb: 25, disabledTypes: ["code"] },
+              }),
+            }),
+          }),
+        }),
+      };
+      vi.spyOn(adminModule, "getAdminDb").mockReturnValue(
+        mockDbCodeDisabled as unknown as ReturnType<typeof adminModule.getAdminDb>
+      );
+
+      const codeReq = new NextRequest("http://localhost:3000/api/workspaces/ws_123/items", {
+        method: "POST",
+        headers: { authorization: "Bearer valid_token" },
+        body: JSON.stringify({
+          type: "code",
+          title: "Snippet",
+          content: "print('hi')",
+        }),
+      });
+      const codeRes = await createItemPost(codeReq, {
+        params: Promise.resolve({ workspaceId: "ws_123" }),
+      });
+      expect(codeRes.status).toBe(403);
     });
   });
 });

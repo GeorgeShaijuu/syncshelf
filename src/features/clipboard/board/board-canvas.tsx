@@ -76,6 +76,12 @@ export function BoardCanvas({
   // Focus Mode / Maximise Lane state
   const [maximisedLaneId, setMaximisedLaneId] = React.useState<ClipboardItemType | null>(null);
 
+  // Enabled lanes controlled by Workspace Admin settings
+  const visibleLanes = React.useMemo(() => {
+    const disabledSet = new Set(workspace.settings?.disabledTypes || []);
+    return BOARD_LANES.filter((l) => !disabledSet.has(l.id));
+  }, [workspace.settings?.disabledTypes]);
+
   // Keyboard shortcut: Escape restores normal board mode
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -87,10 +93,17 @@ export function BoardCanvas({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [maximisedLaneId]);
 
+  // Exit Focus Mode if the focused shelf is turned off in Settings
+  React.useEffect(() => {
+    if (maximisedLaneId && !visibleLanes.some((l) => l.id === maximisedLaneId)) {
+      setMaximisedLaneId(null);
+    }
+  }, [maximisedLaneId, visibleLanes]);
+
   const maximisedLane = React.useMemo(() => {
     if (!maximisedLaneId) return null;
-    return BOARD_LANES.find((l) => l.id === maximisedLaneId) || null;
-  }, [maximisedLaneId]);
+    return visibleLanes.find((l) => l.id === maximisedLaneId) || null;
+  }, [maximisedLaneId, visibleLanes]);
 
   // Modals state
   const [editingItem, setEditingItem] = React.useState<ClipboardItem | null>(null);
@@ -502,6 +515,7 @@ export function BoardCanvas({
             <FocusMinimisedPanel
               currentLaneId={maximisedLaneId}
               laneItemMap={laneItemMap}
+              lanes={visibleLanes}
               onSelectLane={setMaximisedLaneId}
             />
           </div>
@@ -519,7 +533,7 @@ export function BoardCanvas({
             onWheel={handleWheel}
             onClick={() => setActiveLaneId(null)}
             className={cn(
-              "board-canvas-bg flex-1 min-h-0 w-full overflow-x-auto overflow-y-hidden px-3 pt-16 sm:pt-[70px] pb-2 sm:pb-3 flex items-start gap-4 sm:gap-5 md:gap-6 no-scrollbar",
+              "board-canvas-bg flex-1 min-h-0 w-full overflow-x-auto overflow-y-hidden px-3 pt-[86px] sm:pt-[86px] pb-2 sm:pb-3 flex items-start gap-4 sm:gap-5 md:gap-6 no-scrollbar snap-x snap-proximity md:snap-none",
               hasLeftRail ? "md:pl-20 md:pr-12" : "md:px-6",
               activeTool === "hand"
                 ? isMouseDown
@@ -530,41 +544,50 @@ export function BoardCanvas({
                 : "cursor-default"
             )}
           >
-            {loading
-              ? BOARD_LANES.map((lane) => (
-                  <BoardLaneSkeleton key={lane.id} />
-                ))
-              : BOARD_LANES.map((lane) => {
-                  const laneItems = laneItemMap.get(lane.id) || [];
-                  return (
-                    <BoardLane
-                      key={lane.id}
-                      lane={lane}
-                      items={laneItems}
-                      canManage={canManage}
-                      isSelectMode={isSelectMode}
-                      selectedItemIds={selectedItemIds}
-                      isActiveLane={activeLaneId === lane.id}
-                      onSelectLane={setActiveLaneId}
-                      onToggleSelectItem={toggleSelectItem}
-                      onPinToggle={onPinToggle}
-                      onEdit={setEditingItem}
-                      onDelete={setDeletingItem}
-                      onShare={handleCardShare}
-                      onAddItem={handleAddItemToLane}
-                      onSelectLaneItems={handleSelectLaneItems}
-                      onBatchPin={handleBatchPinLane}
-                      onMaximiseLane={setMaximisedLaneId}
-                    />
-                  );
-                })}
+            {loading ? (
+              visibleLanes.map((lane) => <BoardLaneSkeleton key={lane.id} />)
+            ) : visibleLanes.length === 0 ? (
+              <div className="mx-auto my-auto max-w-md rounded-3xl border border-[#EDE5D9] bg-[#FFFEFA] p-6 text-center shadow-[0_12px_32px_rgba(36,33,31,0.06)]">
+                <p className="text-sm font-bold text-[#24211F]">
+                  All shelves are currently hidden
+                </p>
+                <p className="mt-1.5 text-xs text-[#6E675F] leading-relaxed">
+                  Re-enable at least one shelf type inside Workspace Settings to view items on this board.
+                </p>
+              </div>
+            ) : (
+              visibleLanes.map((lane) => {
+                const laneItems = laneItemMap.get(lane.id) || [];
+                return (
+                  <BoardLane
+                    key={lane.id}
+                    lane={lane}
+                    items={laneItems}
+                    canManage={canManage}
+                    isSelectMode={isSelectMode}
+                    selectedItemIds={selectedItemIds}
+                    isActiveLane={activeLaneId === lane.id}
+                    onSelectLane={setActiveLaneId}
+                    onToggleSelectItem={toggleSelectItem}
+                    onPinToggle={onPinToggle}
+                    onEdit={setEditingItem}
+                    onDelete={setDeletingItem}
+                    onShare={handleCardShare}
+                    onAddItem={handleAddItemToLane}
+                    onSelectLaneItems={handleSelectLaneItems}
+                    onBatchPin={handleBatchPinLane}
+                    onMaximiseLane={setMaximisedLaneId}
+                  />
+                );
+              })
+            )}
           </div>
 
           {/* Horizontal Scrollbar Slider at Bottom Center */}
           <div
             className={cn(
               "h-6 w-full flex items-center justify-center pb-1.5 pointer-events-auto shrink-0",
-              hasLeftRail ? "mb-16 md:mb-0" : "mb-1"
+              hasLeftRail ? "mb-[74px] md:mb-0" : "mb-1"
             )}
           >
             <div
@@ -611,6 +634,8 @@ export function BoardCanvas({
       <QuickCaptureModal
         isOpen={quickCaptureOpen}
         workspaceId={workspace.id}
+        maxUploadSizeMb={workspace.settings?.maxUploadSizeMb}
+        disabledTypes={workspace.settings?.disabledTypes}
         onClose={() => setQuickCaptureOpen(false)}
         onItemCreated={onItemCreated}
         onItemReconciled={(tempId, realItem) => {

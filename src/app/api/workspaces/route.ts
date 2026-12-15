@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
-import { createWorkspaceSchema } from "@/lib/validation/workspace";
+import { createWorkspaceSchema, normalizeWorkspaceSettings } from "@/lib/validation/workspace";
 import { hasFirebaseAdminConfig } from "@/lib/env";
 
 /**
@@ -80,15 +80,21 @@ export async function POST(req: NextRequest) {
 
       const now = FieldValue.serverTimestamp();
 
+      const ownerDisplayName =
+        user.displayName || user.email?.split("@")[0] || "Workspace Owner";
+
       const workspaceData = {
         name,
         ownerUid,
+        ownerDisplayName,
         createdAt: now,
         updatedAt: now,
         memberCount: 1,
         settings: {
           allowWorkspaceShareLinks: false,
           defaultMemberRole: "viewer",
+          maxUploadSizeMb: 25,
+          disabledTypes: [],
         },
       };
 
@@ -218,10 +224,12 @@ export async function GET(req: NextRequest) {
           id: workspaceDoc.id,
           name: workspaceData?.name || membershipData.workspaceName,
           ownerUid: workspaceData?.ownerUid || membershipData.ownerUid,
+          ownerDisplayName: workspaceData?.ownerDisplayName || undefined,
           role,
           memberCount: workspaceData?.memberCount || 1,
           hasActiveShare: Boolean(workspaceData?.hasActiveShare),
           isOwner: role === "owner",
+          settings: normalizeWorkspaceSettings(workspaceData?.settings),
           createdAt: workspaceData?.createdAt?.toDate?.()?.toISOString() || null,
         };
       } catch (docErr) {

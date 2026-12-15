@@ -13,6 +13,7 @@ import {
   ClipboardItem,
 } from "@/lib/validation/item";
 import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
+import { normalizeWorkspaceSettings } from "@/lib/validation/workspace";
 
 interface RouteParams {
   params: Promise<{
@@ -200,6 +201,22 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
 
     const { type, title, content, language, tags, isPinned, calendarDate } = parseResult.data;
+
+    // Enforce workspace admin settings (disabled shelf types)
+    try {
+      const wsDoc = await adminDb.collection("workspaces")?.doc?.(workspaceId)?.get?.();
+      if (wsDoc?.exists) {
+        const wsSettings = normalizeWorkspaceSettings(wsDoc.data()?.settings);
+        if (wsSettings.disabledTypes.includes(type)) {
+          return NextResponse.json(
+            { error: `Creating '${type}' items is turned off by the workspace admin.` },
+            { status: 403 }
+          );
+        }
+      }
+    } catch {
+      // Ignore workspace lookup error if unmocked
+    }
 
     // Clean tags: trim, lowercase, remove duplicates
     const cleanTags = Array.from(

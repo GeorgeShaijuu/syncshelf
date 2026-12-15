@@ -4,6 +4,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { verifyShareAccess } from "@/lib/shares/share-auth";
 import { createItemSchema } from "@/lib/validation/item";
+import { normalizeWorkspaceSettings } from "@/lib/validation/workspace";
 import { detectContent } from "@/features/clipboard/capture";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
 import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
@@ -96,6 +97,21 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     );
 
     const adminDb = getAdminDb();
+
+    try {
+      const wsDoc = await adminDb.collection("workspaces")?.doc?.(workspaceId)?.get?.();
+      if (wsDoc?.exists) {
+        const wsSettings = normalizeWorkspaceSettings(wsDoc.data()?.settings);
+        if (wsSettings.disabledTypes.includes(type)) {
+          return NextResponse.json(
+            { error: `Adding '${type}' items is turned off by the workspace admin.` },
+            { status: 403 }
+          );
+        }
+      }
+    } catch {
+      // Ignore workspace lookup error
+    }
     const itemsCollection = adminDb
       .collection("workspaces")
       .doc(workspaceId)

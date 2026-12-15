@@ -5,6 +5,7 @@ import { collection, doc, onSnapshot } from "firebase/firestore";
 import { useAuth } from "@/features/auth/auth-context";
 import { getAuthHeaders } from "@/features/auth/auth-helpers";
 import { getFirestoreDb } from "@/lib/firebase/client";
+import { normalizeWorkspaceSettings, WorkspaceSettings } from "@/lib/validation/workspace";
 import {
   getClientCachedData,
   setClientCachedData,
@@ -14,10 +15,12 @@ export interface Workspace {
   id: string;
   name: string;
   ownerUid: string;
+  ownerDisplayName?: string;
   role: "owner" | "editor" | "viewer";
   memberCount: number;
   hasActiveShare?: boolean;
   isOwner: boolean;
+  settings?: WorkspaceSettings;
   createdAt?: string | null;
 }
 
@@ -152,10 +155,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               id: wsId,
               name: mData.workspaceName || existing?.name || "Workspace",
               ownerUid: mData.ownerUid || existing?.ownerUid || wsId,
+              ownerDisplayName: existing?.ownerDisplayName,
               role,
               memberCount: existing?.memberCount ?? 1,
               hasActiveShare: existing?.hasActiveShare,
               isOwner: role === "owner",
+              settings: existing?.settings,
               createdAt: existing?.createdAt ?? null,
             });
           }
@@ -202,8 +207,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         applyPatch({
           name: data.name || "Workspace",
           ownerUid: data.ownerUid || activeWorkspaceId,
+          ...(data.ownerDisplayName ? { ownerDisplayName: data.ownerDisplayName } : {}),
           memberCount: typeof data.memberCount === "number" ? data.memberCount : 1,
           hasActiveShare: Boolean(data.hasActiveShare),
+          settings: normalizeWorkspaceSettings(data.settings),
         });
       },
       () => {}

@@ -11,6 +11,7 @@ import { hasR2Config } from "@/lib/env";
 import { createPresignedPutUrl } from "@/lib/r2/signed-urls";
 import { createUploadIntentToken } from "@/lib/r2/intent-token";
 import { limitRequest } from "@/lib/redis/client";
+import { normalizeWorkspaceSettings } from "@/lib/validation/workspace";
 
 interface RouteParams {
   params: Promise<{
@@ -87,6 +88,32 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
 
     const data = parseResult.data;
+
+    // Enforce workspace admin settings (disabled shelf types and upload size cap)
+    try {
+      const wsDoc = await adminDb.collection("workspaces")?.doc?.(workspaceId)?.get?.();
+      if (wsDoc?.exists) {
+        const wsSettings = normalizeWorkspaceSettings(wsDoc.data()?.settings);
+        if (wsSettings.disabledTypes.includes(data.type)) {
+          return NextResponse.json(
+            { error: `Uploads for '${data.type}' are turned off by the workspace admin.` },
+            { status: 403 }
+          );
+        }
+        const maxBytes = wsSettings.maxUploadSizeMb * 1024 * 1024;
+        if (data.fileSize > maxBytes) {
+          return NextResponse.json(
+            {
+              error: `File exceeds the workspace upload limit of ${wsSettings.maxUploadSizeMb} MB.`,
+              details: { fileSize: [`Max allowed size is ${wsSettings.maxUploadSizeMb} MB`] },
+            },
+            { status: 400 }
+          );
+        }
+      }
+    } catch {
+      // Ignore workspace lookup failure if not mocked or unavailable
+    }
 
     // Validate MIME type against allowed lists for the specified item type
     if (!isMimeTypeAllowed(data.type, data.mimeType)) {

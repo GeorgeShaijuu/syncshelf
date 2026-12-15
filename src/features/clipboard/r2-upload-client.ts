@@ -1,6 +1,7 @@
 import { getAuthHeaders } from "@/features/auth/auth-helpers";
 import {
   ClipboardItem,
+  ClipboardItemType,
   inferItemTypeFromMime,
   MAX_FILE_SIZE_BYTES,
   isMimeTypeAllowed,
@@ -13,6 +14,8 @@ export interface UploadOptions {
   tags?: string[];
   calendarDate?: string;
   isPinned?: boolean;
+  maxUploadSizeMb?: number;
+  disabledTypes?: ClipboardItemType[];
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
 }
@@ -28,18 +31,27 @@ export async function uploadFileToR2({
   tags = [],
   calendarDate,
   isPinned = false,
+  maxUploadSizeMb = 25,
+  disabledTypes = [],
   onProgress,
   signal,
 }: UploadOptions): Promise<ClipboardItem> {
+  const effectiveMaxMb = Math.min(25, Math.max(1, maxUploadSizeMb));
+  const effectiveMaxBytes = Math.min(MAX_FILE_SIZE_BYTES, effectiveMaxMb * 1024 * 1024);
+
   // Pre-validation
-  if (file.size > MAX_FILE_SIZE_BYTES) {
+  if (file.size > effectiveMaxBytes) {
     throw new Error(
-      `File size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds maximum allowed limit of 25 MB.`
+      `File size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds workspace limit of ${effectiveMaxMb} MB.`
     );
   }
 
   const mimeType = file.type || "application/octet-stream";
   const itemType = inferItemTypeFromMime(mimeType);
+
+  if (disabledTypes.includes(itemType)) {
+    throw new Error(`Uploads for '${itemType}' are turned off in Workspace Settings.`);
+  }
 
   if (!isMimeTypeAllowed(itemType, mimeType)) {
     throw new Error(`File type '${mimeType}' is not supported.`);

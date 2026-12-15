@@ -56,7 +56,7 @@ export function LandingFooter() {
         {/* MCAB Colophon */}
         <div className="inline-flex items-center gap-1.5 text-[11.5px] text-[#817A72]">
           <Heart className="h-3 w-3 text-[#EE624E] fill-[#EE624E] shrink-0" />
-          <span>Made with love by the last two benches of MCAB</span>
+          <span>Made with love by the last two benches of MCA-B</span>
         </div>
       </div>
     </footer>

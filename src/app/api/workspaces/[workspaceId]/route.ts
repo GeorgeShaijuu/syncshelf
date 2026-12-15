@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { getAdminDb } from "@/lib/firebase/admin";
+import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { canViewWorkspace, getWorkspaceMemberRole } from "@/lib/authz/permissions";
-import { updateWorkspaceSchema } from "@/lib/validation/workspace";
+import {
+  updateWorkspaceSchema,
+  normalizeWorkspaceSettings,
+} from "@/lib/validation/workspace";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
 import { toDateSafe } from "@/lib/validation/share";
 import { hasR2Config } from "@/lib/env";
+import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -52,9 +56,34 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     const wsData = wsDoc.data()!;
     const isOwner = role === "owner";
+    const normalizedSettings = normalizeWorkspaceSettings(wsData.settings);
+
+    // Resolve human-readable Workspace Owner Name (never force UI to show raw UID)
+    let ownerDisplayName: string =
+      (typeof wsData.ownerDisplayName === "string" && wsData.ownerDisplayName.trim()) ||
+      "";
+    if (!ownerDisplayName && isOwner) {
+      ownerDisplayName =
+        user.displayName || user.email?.split("@")[0] || "Workspace Owner";
+    }
+    if (!ownerDisplayName && wsData.ownerUid) {
+      try {
+        const ownerRecord = await getAdminAuth().getUser(wsData.ownerUid);
+        ownerDisplayName =
+          ownerRecord.displayName ||
+          ownerRecord.email?.split("@")[0] ||
+          "Workspace Owner";
+      } catch {
+        ownerDisplayName = "Workspace Owner";
+      }
+    }
+    if (!ownerDisplayName) {
+      ownerDisplayName = "Workspace Owner";
+    }
 
     // Server-side R2 configuration check (never exposes keys or secrets)
     const r2Ready = hasR2Config();
+    const maxUploadSizeBytes = normalizedSettings.maxUploadSizeMb * 1024 * 1024;
 
     const createdAtDate = toDateSafe(wsData.createdAt);
     const updatedAtDate = toDateSafe(wsData.updatedAt || wsData.createdAt);
@@ -63,17 +92,20 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       id: workspaceId,
       name: wsData.name || "Workspace",
       ownerUid: wsData.ownerUid,
+      ownerDisplayName,
       memberCount: wsData.memberCount || 1,
       role,
       isOwner,
+      settings: normalizedSettings,
       createdAt: createdAtDate.toISOString(),
       updatedAt: updatedAtDate.toISOString(),
       storage: {
         isConfigured: r2Ready,
         provider: "Cloudflare R2 (Private S3 API)",
         bucketName: r2Ready ? "Configured & Active" : "Not Configured",
-        maxUploadSizeBytes: 26214400, // 25 MB
-        maxUploadSizeLabel: "25 MB",
+        maxUploadSizeMb: normalizedSettings.maxUploadSizeMb,
+        maxUploadSizeBytes,
+        maxUploadSizeLabel: `${normalizedSettings.maxUploadSizeMb} MB`,
         supportedCategories: [
           "Images (PNG, JPEG, GIF, WebP, SVG)",
           "Audio (MP3, WAV, OGG, WebM, FLAC)",
@@ -133,7 +165,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const { name: newName } = parseResult.data;
+    const { name: newName, maxUploadSizeMb, disabledTypes } = parseResult.data;
     const wsRef = adminDb.collection("workspaces").doc(workspaceId);
     const ownerMembershipRef = adminDb
       .collection("users")
@@ -149,40 +181,69 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
       const currentData = wsDoc.data()!;
       const oldName = currentData.name || "Workspace";
+      const currentSettings = normalizeWorkspaceSettings(currentData.settings);
+      const nextSettings = normalizeWorkspaceSettings({
+        maxUploadSizeMb:
+          maxUploadSizeMb !== undefined
+            ? maxUploadSizeMb
+            : currentSettings.maxUploadSizeMb,
+        disabledTypes:
+          disabledTypes !== undefined
+            ? disabledTypes
+            : currentSettings.disabledTypes,
+      });
       const now = FieldValue.serverTimestamp();
 
-      // Update canonical workspace document
-      transaction.update(wsRef, {
-        name: newName,
+      const wsUpdates: Record<string, any> = {
         updatedAt: now,
-      });
-
-      // Update owner's reverse membership index if exists
-      const memDoc = await transaction.get(ownerMembershipRef);
-      if (memDoc.exists) {
-        transaction.update(ownerMembershipRef, {
-          workspaceName: newName,
-        });
+      };
+      if (newName !== undefined) {
+        wsUpdates.name = newName;
+      }
+      if (maxUploadSizeMb !== undefined || disabledTypes !== undefined) {
+        wsUpdates.settings = {
+          ...(currentData.settings || {}),
+          maxUploadSizeMb: nextSettings.maxUploadSizeMb,
+          disabledTypes: nextSettings.disabledTypes,
+        };
       }
 
-      // Log administrative audit event
-      await logAuditEvent(
-        adminDb,
-        {
-          workspaceId,
-          actorUid: user.uid,
-          action: "WORKSPACE_RENAMED",
-          metadata: {
-            oldName,
-            newName,
+      // Update canonical workspace document
+      transaction.update(wsRef, wsUpdates);
+
+      // Update owner's reverse membership index if name changed and index exists
+      if (newName !== undefined) {
+        const memDoc = await transaction.get(ownerMembershipRef);
+        if (memDoc.exists) {
+          transaction.update(ownerMembershipRef, {
+            workspaceName: newName,
+          });
+        }
+
+        await logAuditEvent(
+          adminDb,
+          {
+            workspaceId,
+            actorUid: user.uid,
+            action: "WORKSPACE_RENAMED",
+            metadata: {
+              oldName,
+              newName,
+            },
           },
-        },
-        transaction
-      );
+          transaction
+        );
+      }
 
       return {
         id: workspaceId,
-        name: newName,
+        name: newName ?? oldName,
+        settings: nextSettings,
+        storage: {
+          maxUploadSizeMb: nextSettings.maxUploadSizeMb,
+          maxUploadSizeBytes: nextSettings.maxUploadSizeMb * 1024 * 1024,
+          maxUploadSizeLabel: `${nextSettings.maxUploadSizeMb} MB`,
+        },
         updatedAt: new Date().toISOString(),
       };
     });
@@ -192,6 +253,13 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         { error: "Workspace not found" },
         { status: 404 }
       );
+    }
+
+    if (maxUploadSizeMb !== undefined || disabledTypes !== undefined) {
+      await publishWorkspaceEvent(workspaceId, {
+        type: "share:updated",
+        actorUid: user.uid,
+      }).catch(() => {});
     }
 
     return NextResponse.json(updated, { status: 200 });

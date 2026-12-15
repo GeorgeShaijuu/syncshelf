@@ -171,6 +171,10 @@ export interface PublicShareMetadata {
   workspaceName: string;
   workspaceOwnerName?: string;
   workspaceOwnerAvatarUrl?: string;
+  workspaceSettings?: {
+    maxUploadSizeMb: number;
+    disabledTypes: Array<"text" | "code" | "link" | "image" | "audio" | "video" | "file">;
+  };
   itemCount: number;
   title?: string;
   createdAt: string;

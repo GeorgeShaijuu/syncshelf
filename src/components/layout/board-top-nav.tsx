@@ -129,19 +129,38 @@ export function BoardTopNav({ syncState = "live", lastSyncedAt }: BoardTopNavPro
   const workspaceName = activeWorkspace?.name || "My Workspace";
 
   return (
-    <header className="relative z-20 flex flex-wrap md:flex-nowrap w-full items-center justify-between gap-x-2 gap-y-2 px-3 pt-2.5 pb-2 md:h-16 md:gap-3 md:px-6 md:pt-3 md:pb-0 select-none shrink-0">
-      {/* Row 1 Left: Logo (+ Search on md+ via flex order) */}
+    <header className="relative z-20 flex h-14 md:h-16 w-full items-center justify-between gap-2 px-3 md:px-6 md:pt-3 md:pb-0 select-none shrink-0">
+      {/* Row 1 Left: Logo (Favicon SVG on phone, wordmark on md+) */}
       <div className="order-1 flex items-center gap-4 lg:gap-6 min-w-0">
         {/* 1. SyncShelf Logo */}
-        <Link href="/spaces" className="shrink-0 group flex items-center gap-2">
-          <span className="text-lg sm:text-xl font-bold tracking-tight text-[#24211F] font-sans group-hover:opacity-85 transition-opacity">
+        <Link
+          href="/spaces"
+          aria-label="SyncShelf Spaces"
+          className="shrink-0 group flex items-center gap-2"
+        >
+          {/* Phone/Small screen: Favicon icon mark only */}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 64 64"
+            fill="none"
+            className="h-8 w-8 md:hidden rounded-lg shadow-[0_2px_8px_rgba(245,139,53,0.28)] group-hover:opacity-90 transition-opacity"
+            aria-hidden="true"
+          >
+            <rect width="64" height="64" rx="16" fill="#F58B35" />
+            <rect x="14" y="18" width="36" height="8" rx="4" fill="#FFFEFA" />
+            <rect x="14" y="30" width="28" height="8" rx="4" fill="#FFE4D0" />
+            <rect x="14" y="42" width="20" height="8" rx="4" fill="#FFFEFA" fillOpacity="0.85" />
+          </svg>
+
+          {/* Desktop/Tablet: syncshelf wordmark */}
+          <span className="hidden md:inline text-xl font-bold tracking-tight text-[#24211F] font-sans group-hover:opacity-85 transition-opacity">
             syncshelf
           </span>
         </Link>
       </div>
 
-      {/* Row 2 on Mobile / Center on md+: Search Bar + Board Tool Group */}
-      <div className="order-3 md:order-2 flex items-center justify-between md:justify-center gap-1.5 sm:gap-2.5 w-full md:w-auto md:flex-1 md:max-w-2xl min-w-0">
+      {/* Desktop Center: Search Bar + Board Tool Group (Hidden completely on phone view) */}
+      <div className="hidden md:flex md:order-2 items-center justify-center gap-2.5 flex-1 max-w-2xl min-w-0">
         {/* 2. Rounded Search Bar with Tactile Inset Depth */}
         <div className="relative flex-1 min-w-0 md:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#817A72] stroke-[2]" />

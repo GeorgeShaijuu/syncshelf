@@ -286,7 +286,7 @@ export function BoardLane({
         }
       }}
       className={cn(
-        "board-lane-container relative flex flex-col w-[min(86vw,310px)] sm:w-[305px] md:w-[325px] lg:w-[340px] xl:w-[355px] shrink-0 h-full rounded-3xl bg-[#F2ECE3]/80 border p-3 select-none shadow-[inset_0_2px_4px_rgba(0,0,0,0.025),0_1px_2px_rgba(255,255,255,0.7)] transition-all cursor-default",
+        "board-lane-container snap-center md:snap-align-none relative flex flex-col w-[min(86vw,310px)] sm:w-[305px] md:w-[325px] lg:w-[340px] xl:w-[355px] shrink-0 h-full rounded-3xl bg-[#F2ECE3]/80 border p-3 select-none shadow-[inset_0_2px_4px_rgba(0,0,0,0.025),0_1px_2px_rgba(255,255,255,0.7)] transition-all cursor-default",
         isActiveLane
           ? "border-[#F28A32]/60 ring-2 ring-[#F28A32]/25 bg-[#EEE6DC]"
           : "border-[#E7E0D2]"

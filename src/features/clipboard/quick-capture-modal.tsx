@@ -37,6 +37,8 @@ import {
 interface QuickCaptureModalProps {
   isOpen: boolean;
   workspaceId?: string;
+  maxUploadSizeMb?: number;
+  disabledTypes?: ClipboardItemType[];
   onClose: () => void;
   onItemCreated: (item: ClipboardItem) => void;
   onItemReconciled?: (tempId: string, realItem: ClipboardItem) => void;
@@ -48,6 +50,8 @@ interface QuickCaptureModalProps {
 export function QuickCaptureModal({
   isOpen,
   workspaceId,
+  maxUploadSizeMb = 25,
+  disabledTypes = [],
   onClose,
   onItemCreated,
   onItemReconciled,
@@ -132,15 +136,23 @@ export function QuickCaptureModal({
   };
 
   const handleFileSelect = (file: File) => {
-    if (file.size > MAX_FILE_SIZE_BYTES) {
+    const effectiveMaxMb = Math.min(25, Math.max(1, maxUploadSizeMb));
+    const effectiveMaxBytes = Math.min(MAX_FILE_SIZE_BYTES, effectiveMaxMb * 1024 * 1024);
+
+    if (file.size > effectiveMaxBytes) {
       setError(
-        `File exceeds 25 MB limit (${(file.size / (1024 * 1024)).toFixed(1)} MB).`
+        `File exceeds workspace ${effectiveMaxMb} MB limit (${(file.size / (1024 * 1024)).toFixed(1)} MB).`
       );
       return;
     }
 
-    setSelectedFile(file);
     const classified = classifyFile(file);
+    if (disabledTypes.includes(classified.type)) {
+      setError(`Uploads for '${classified.type}' are turned off in Workspace Settings.`);
+      return;
+    }
+
+    setSelectedFile(file);
     setFileClassification(classified);
     if (!title.trim()) {
       setTitle(file.name);
@@ -199,6 +211,8 @@ export function QuickCaptureModal({
           title: title.trim(),
           tags,
           isPinned,
+          maxUploadSizeMb,
+          disabledTypes,
           onProgress: (p) => setUploadProgress(p),
           signal: controller.signal,
         });
@@ -218,6 +232,12 @@ export function QuickCaptureModal({
     }
 
     // Otherwise text/code/link flow — instant optimistic add + background DB persistence
+    if (disabledTypes.includes(detectedType)) {
+      setError(`Saving '${detectedType}' items is turned off in Workspace Settings.`);
+      setLoading(false);
+      return;
+    }
+
     if (!content.trim()) {
       setError("Please provide content to save or choose a file.");
       setLoading(false);

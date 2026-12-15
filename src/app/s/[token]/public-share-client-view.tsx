@@ -877,6 +877,7 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
       ownerUid: "",
       memberCount: 1,
       isOwner: false,
+      settings: shareMetadata?.workspaceSettings,
       createdAt: new Date().toISOString(),
     }),
     [shareMetadata, canEdit]

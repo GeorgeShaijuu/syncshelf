@@ -34,6 +34,7 @@ function AppShellInner({
   } = useWorkspaceItemsContext();
   const { quickCaptureOpen, setQuickCaptureOpen } = useBoard();
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [uploadNotice, setUploadNotice] = React.useState<string | null>(null);
 
   const isFullScreenView = pathname === "/" || pathname === "/board" || pathname === "/calendar";
   const isBoardRoute = pathname === "/board";
@@ -52,10 +53,17 @@ function AppShellInner({
           workspaceId: activeWorkspace.id,
           file,
           title: file.name,
+          maxUploadSizeMb: activeWorkspace.settings?.maxUploadSizeMb,
+          disabledTypes: activeWorkspace.settings?.disabledTypes,
         });
         optimisticItemCreated(uploadedItem);
-      } catch (err) {
+      } catch (err: any) {
+        const msg = err?.message || "Failed to upload file.";
         console.error("Failed to upload file:", err);
+        setUploadNotice(msg);
+        setTimeout(() => {
+          setUploadNotice((prev) => (prev === msg ? null : prev));
+        }, 4500);
       }
     }
 
@@ -108,11 +116,19 @@ function AppShellInner({
         <QuickCaptureModal
           isOpen={quickCaptureOpen}
           workspaceId={activeWorkspace.id}
+          maxUploadSizeMb={activeWorkspace.settings?.maxUploadSizeMb}
+          disabledTypes={activeWorkspace.settings?.disabledTypes}
           onClose={() => setQuickCaptureOpen(false)}
           onItemCreated={optimisticItemCreated}
           onItemReconciled={optimisticItemReconciled}
           onItemCreateError={(tempId) => optimisticItemDeleted(tempId)}
         />
+      )}
+
+      {uploadNotice && (
+        <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 rounded-2xl border border-[#EE624E]/30 bg-[#FFFEFA] px-4 py-2.5 text-xs font-semibold text-[#D94F3C] shadow-lg">
+          {uploadNotice}
+        </div>
       )}
     </div>
   );

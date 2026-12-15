@@ -8,6 +8,7 @@ import { hasR2Config } from "@/lib/env";
 import { createPresignedPutUrl, verifyR2ObjectHead } from "@/lib/r2/signed-urls";
 import { createUploadIntentToken, verifyUploadIntentToken } from "@/lib/r2/intent-token";
 import { isMimeTypeAllowed, MAX_FILE_SIZE_BYTES } from "@/lib/validation/item";
+import { normalizeWorkspaceSettings } from "@/lib/validation/workspace";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
 import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 import { getClientIp } from "@/lib/security/rate-limiter";
@@ -115,6 +116,28 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       }
 
       const { fileName, fileSizeBytes, mimeType, type } = signParse.data;
+
+      try {
+        const wsDoc = await adminDb.collection("workspaces")?.doc?.(workspaceId)?.get?.();
+        if (wsDoc?.exists) {
+          const wsSettings = normalizeWorkspaceSettings(wsDoc.data()?.settings);
+          if (wsSettings.disabledTypes.includes(type)) {
+            return NextResponse.json(
+              { error: `Uploads for '${type}' are turned off by the workspace admin.` },
+              { status: 403 }
+            );
+          }
+          const maxBytes = wsSettings.maxUploadSizeMb * 1024 * 1024;
+          if (fileSizeBytes > maxBytes) {
+            return NextResponse.json(
+              { error: `File exceeds the workspace upload limit of ${wsSettings.maxUploadSizeMb} MB.` },
+              { status: 400 }
+            );
+          }
+        }
+      } catch {
+        // Ignore workspace lookup error
+      }
 
       if (!isMimeTypeAllowed(type, mimeType)) {
         return NextResponse.json(

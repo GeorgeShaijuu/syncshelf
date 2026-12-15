@@ -9,16 +9,18 @@ import { cn } from "@/lib/utils";
 interface FocusMinimisedPanelProps {
   currentLaneId: ClipboardItemType;
   laneItemMap: Map<ClipboardItemType, ClipboardItem[]>;
+  lanes?: LaneDefinition[];
   onSelectLane: (laneId: ClipboardItemType) => void;
 }
 
 export function FocusMinimisedPanel({
   currentLaneId,
   laneItemMap,
+  lanes = BOARD_LANES,
   onSelectLane,
 }: FocusMinimisedPanelProps) {
-  // All 6 lanes except the currently maximised lane
-  const otherLanes = BOARD_LANES.filter((l) => l.id !== currentLaneId);
+  // All enabled lanes except the currently maximised lane
+  const otherLanes = lanes.filter((l) => l.id !== currentLaneId);
 
   const renderCompactPreview = (lane: LaneDefinition, firstItem?: ClipboardItem) => {
     switch (lane.id) {

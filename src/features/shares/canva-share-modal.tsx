@@ -423,7 +423,7 @@ export function CanvaShareModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#24211F]/10"
+      className="fixed inset-0 z-[60] bg-[#24211F]/10"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -431,7 +431,7 @@ export function CanvaShareModal({
     >
       {/* Top-right Canva-style popover anchored cleanly below the top-right Share button */}
       <div
-        className="fixed top-[4rem] md:top-[4.5rem] right-3 sm:right-6 w-[calc(100vw-1.5rem)] sm:w-[440px] max-h-[calc(100dvh-5.5rem)] flex flex-col rounded-3xl border border-[#EDE5D9] bg-[#FFFEFA] shadow-[0_24px_60px_rgba(36,33,31,0.18),0_6px_20px_rgba(36,33,31,0.08),inset_0_1px_1px_rgba(255,255,255,1)] overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150 select-none"
+        className="fixed top-[3.75rem] md:top-[4.5rem] right-3 sm:right-6 w-[calc(100vw-1.5rem)] sm:w-[440px] max-h-[calc(100dvh-9.25rem)] md:max-h-[calc(100dvh-5.5rem)] flex flex-col rounded-3xl border border-[#EDE5D9] bg-[#FFFEFA] shadow-[0_24px_60px_rgba(36,33,31,0.18),0_6px_20px_rgba(36,33,31,0.08),inset_0_1px_1px_rgba(255,255,255,1)] overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150 select-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
