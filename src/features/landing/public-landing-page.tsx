@@ -9,7 +9,6 @@ import {
   ArrowRight,
   BookOpen,
   GitBranch,
-  Layers,
 } from "lucide-react";
 import { LandingHeader } from "./landing-header";
 import { HeroIllustration } from "./hero-illustration";
@@ -33,16 +32,6 @@ export function PublicLandingPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
           {/* Left Column: Value Proposition & CTAs */}
           <div className="lg:col-span-6 space-y-5 sm:space-y-6">
-            {/* Pill Badge */}
-            <div>
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE4D0]/70 border border-[#F5C6A3] shadow-2xs">
-                <Layers className="h-3.5 w-3.5 text-[#F58B35]" />
-                <span className="text-xs font-bold text-[#A65E26] tracking-wide">
-                  Open Source &bull; Real-Time Collaborative Clipboard
-                </span>
-              </div>
-            </div>
-
             {/* Headline */}
             <h1 className="text-3xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight text-[#24211F] leading-[1.12]">
               Capture, organise,
