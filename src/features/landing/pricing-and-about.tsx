@@ -8,7 +8,7 @@ export function PricingAndAbout() {
   return (
     <section
       id="open-source"
-      className="relative z-10 py-14 sm:py-20 max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 select-none"
+      className="relative z-10 pb-5 pt-5 sm:pb-8 sm:pt-8 max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 select-none"
     >
       <div className="clay-surface p-7 sm:p-12 max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* Left: Open Source & Free Forever */}

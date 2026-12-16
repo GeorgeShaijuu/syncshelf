@@ -9,7 +9,6 @@ import {
   ArrowRight,
   BookOpen,
   GitBranch,
-  Layers,
 } from "lucide-react";
 import { LandingHeader } from "./landing-header";
 import { HeroIllustration } from "./hero-illustration";
@@ -33,16 +32,6 @@ export function PublicLandingPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
           {/* Left Column: Value Proposition & CTAs */}
           <div className="lg:col-span-6 space-y-5 sm:space-y-6">
-            {/* Pill Badge */}
-            <div>
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE4D0]/70 border border-[#F5C6A3] shadow-2xs">
-                <Layers className="h-3.5 w-3.5 text-[#F58B35]" />
-                <span className="text-xs font-bold text-[#A65E26] tracking-wide">
-                  Open Source &bull; Real-Time Collaborative Clipboard
-                </span>
-              </div>
-            </div>
-
             {/* Headline */}
             <h1 className="text-3xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight text-[#24211F] leading-[1.12]">
               Capture, organise,
@@ -123,7 +112,7 @@ export function PublicLandingPage() {
       {/* Embedded Documentation Page Below */}
       <section
         id="docs"
-        className="relative z-10 py-14 sm:py-20 max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 border-t border-[#EDE5D9]"
+        className="relative z-10 pb-14 pt-5 sm:pb-20 sm:pt-8 max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 border-t border-[#EDE5D9]"
       >
         <div className="mb-8 sm:mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3 max-w-6xl mx-auto">
           <div className="space-y-1.5">
@@ -143,7 +132,7 @@ export function PublicLandingPage() {
           </Link>
         </div>
 
-        <OpenSourceDocView maxWidthClass="max-w-6xl" />
+        <OpenSourceDocView maxWidthClass="max-w-6xl" embedded />
       </section>
 
       {/* Footer */}
