@@ -281,10 +281,18 @@ export function Sidebar({ className, onNavigate }: SidebarProps) {
             </div>
           </div>
           <button
-            onClick={() => signOut()}
+            type="button"
+            onClick={async () => {
+              try {
+                await signOut();
+              } catch {}
+              if (typeof window !== "undefined") {
+                window.location.replace("/");
+              }
+            }}
             title="Sign out"
             aria-label="Sign out"
-            className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors shrink-0"
+            className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors shrink-0 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
           </button>

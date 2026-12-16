@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
-import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
+import { getAdminAuth, getAdminDb, classifyServerError } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { canViewWorkspace, getWorkspaceMemberRole } from "@/lib/authz/permissions";
 import {
@@ -502,8 +502,15 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json(payload, { status: 200 });
   } catch (error) {
     console.error("[SyncShelf Share API] GET error:", error);
+    const code = classifyServerError(error);
+    if (code === "ADMIN_CONFIG_MISSING") {
+      return NextResponse.json(
+        { error: "Server Firebase Admin credentials are not configured on this deployment.", code },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
-      { error: "Internal server error loading workspace share settings" },
+      { error: "Internal server error loading workspace share settings", code },
       { status: 500 }
     );
   }
@@ -834,6 +841,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       metadata: {
         updatedFields: Object.keys(updates),
       },
+    }).catch((err) => {
+      console.warn("[SyncShelf Share API] Audit log warning:", err);
     });
 
     const refreshedSnap = await shareDoc.ref.get();
@@ -934,8 +943,15 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json(payload, { status: 200 });
   } catch (error) {
     console.error("[SyncShelf Share API] PATCH error:", error);
+    const code = classifyServerError(error);
+    if (code === "ADMIN_CONFIG_MISSING") {
+      return NextResponse.json(
+        { error: "Server Firebase Admin credentials are not configured on this deployment.", code },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
-      { error: "Internal server error updating workspace share settings" },
+      { error: "Internal server error updating workspace share settings", code },
       { status: 500 }
     );
   }

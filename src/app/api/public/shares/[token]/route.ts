@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
-import { getAdminDb } from "@/lib/firebase/admin";
+import { getAdminDb, classifyServerError } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { verifyShareAccess } from "@/lib/shares/share-auth";
 import {
@@ -400,19 +400,19 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     );
   } catch (error) {
     console.error("[SyncShelf Public Shares] Error resolving share:", error);
-    const msg = error instanceof Error ? error.message : "";
-    if (msg.includes("FIREBASE_ADMIN_CONFIG_MISSING")) {
+    const code = classifyServerError(error);
+    if (code === "ADMIN_CONFIG_MISSING") {
       return NextResponse.json(
         {
           error: "Server Firebase Admin credentials are not configured on this deployment.",
           status: "error",
-          code: "ADMIN_CONFIG_MISSING",
+          code,
         },
         { status: 503, headers: SECURITY_HEADERS }
       );
     }
     return NextResponse.json(
-      { error: "Internal server error resolving share", status: "error" },
+      { error: "Internal server error resolving share", status: "error", code },
       { status: 500, headers: SECURITY_HEADERS }
     );
   }

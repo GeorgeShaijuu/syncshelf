@@ -80,10 +80,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = React.useCallback(async (): Promise<void> => {
-    const auth = getFirebaseAuth();
-    if (!auth) return;
-    await firebaseSignOut(auth);
-    setUser(null);
+    try {
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem("syncshelf_signing_out", "1");
+        window.localStorage.removeItem("syncshelf_active_workspace_id");
+      }
+      const auth = getFirebaseAuth();
+      if (auth) {
+        await firebaseSignOut(auth);
+      }
+    } finally {
+      setUser(null);
+    }
   }, []);
 
   const value = React.useMemo<AuthContextType>(

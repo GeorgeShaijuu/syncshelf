@@ -19,6 +19,14 @@ export function AuthGuard({ children, requireAuth = true }: AuthGuardProps) {
     if (loading) return;
 
     if (requireAuth && !user) {
+      if (
+        typeof window !== "undefined" &&
+        window.sessionStorage.getItem("syncshelf_signing_out") === "1"
+      ) {
+        window.sessionStorage.removeItem("syncshelf_signing_out");
+        window.location.replace("/");
+        return;
+      }
       const currentPath =
         typeof window !== "undefined"
           ? window.location.pathname + window.location.search

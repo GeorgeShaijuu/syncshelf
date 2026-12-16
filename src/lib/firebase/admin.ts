@@ -86,3 +86,38 @@ export function getAdminDb(): Firestore {
   }
   return adminDb;
 }
+
+/**
+ * Classifies server Firebase/network exceptions into non-sensitive error codes
+ * for diagnostics without exposing secrets or stack traces.
+ */
+export function classifyServerError(error: unknown): string {
+  const errObj = error as { code?: string | number; message?: string; name?: string } | null;
+  const rawCode =
+    errObj && (typeof errObj.code === "string" || typeof errObj.code === "number")
+      ? String(errObj.code)
+      : "";
+  const msg = error instanceof Error ? error.message : String(error || "");
+  const lower = msg.toLowerCase();
+
+  if (msg.includes("FIREBASE_ADMIN_CONFIG_MISSING")) return "ADMIN_CONFIG_MISSING";
+  if (lower.includes("could not load the default credentials") || lower.includes("metadata")) {
+    return "GCP_METADATA_TIMEOUT";
+  }
+  if (lower.includes("invalid_grant") || lower.includes("invalid jwt")) return "ADMIN_INVALID_GRANT";
+  if (lower.includes("decoder") || lower.includes("pem") || lower.includes("private key")) {
+    return "ADMIN_KEY_FORMAT_ERROR";
+  }
+  if (msg.includes("DEADLINE_EXCEEDED") || rawCode === "4") return "FIRESTORE_DEADLINE_EXCEEDED";
+  if (msg.includes("UNAVAILABLE") || rawCode === "14") return "FIRESTORE_UNAVAILABLE";
+  if (msg.includes("PERMISSION_DENIED") || rawCode === "7") return "FIRESTORE_PERMISSION_DENIED";
+  if (msg.includes("UNAUTHENTICATED") || rawCode === "16") return "FIRESTORE_UNAUTHENTICATED";
+  if (msg.includes("NOT_FOUND") || rawCode === "5") return "FIRESTORE_NOT_FOUND";
+  if (msg.includes("FAILED_PRECONDITION") || rawCode === "9") return "FIRESTORE_FAILED_PRECONDITION";
+  if (lower.includes("fetch failed") || lower.includes("etimedout") || lower.includes("enotfound")) {
+    return "NETWORK_FETCH_ERROR";
+  }
+  return rawCode
+    ? `ERR_${rawCode.replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 32)}`
+    : "UNKNOWN_SERVER_ERROR";
+}

@@ -29,21 +29,19 @@ export function FloatingToolbar({
   const { setQuickCaptureOpen } = useBoard();
   const pathname = usePathname();
   const [profileOpen, setProfileOpen] = React.useState(false);
-  const profileMenuRef = React.useRef<HTMLDivElement | null>(null);
-  const profileTriggerRef = React.useRef<HTMLButtonElement | null>(null);
 
-  // Close profile dropdown on outside click or escape
+  // Close profile dropdown on outside click or escape (uses data attributes so desktop & mobile rails never collide)
   React.useEffect(() => {
     if (!profileOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
       if (
-        profileMenuRef.current &&
-        !profileMenuRef.current.contains(e.target as Node) &&
-        profileTriggerRef.current &&
-        !profileTriggerRef.current.contains(e.target as Node)
+        target?.closest("[data-profile-menu='true']") ||
+        target?.closest("[data-profile-trigger='true']")
       ) {
-        setProfileOpen(false);
+        return;
       }
+      setProfileOpen(false);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setProfileOpen(false);
@@ -55,6 +53,18 @@ export function FloatingToolbar({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [profileOpen]);
+
+  const handleSignOut = async () => {
+    setProfileOpen(false);
+    try {
+      await signOut();
+    } catch (err) {
+      console.error("[SyncShelf Auth] Sign out warning:", err);
+    }
+    if (typeof window !== "undefined") {
+      window.location.replace("/");
+    }
+  };
 
   const displayName = user?.displayName || user?.email?.split("@")[0] || "User";
   const userInitial = displayName.charAt(0).toUpperCase();
@@ -100,7 +110,7 @@ export function FloatingToolbar({
 
   const profileMenuContent = (
     <div
-      ref={profileMenuRef}
+      data-profile-menu="true"
       className="fixed bottom-20 right-3 md:absolute md:left-14 md:bottom-0 md:right-auto z-50 w-56 rounded-2xl border border-[#E8E2D6] bg-[#FFFEFB] p-3 shadow-[0_12px_32px_rgba(20,15,10,0.14),0_4px_12px_rgba(20,15,10,0.08)] animate-pop-in"
     >
       <div className="flex items-center gap-2.5 pb-2.5 mb-2.5 border-b border-[#F0EBE1]">
@@ -115,11 +125,7 @@ export function FloatingToolbar({
 
       <button
         type="button"
-        onClick={async () => {
-          setProfileOpen(false);
-          await signOut();
-          window.location.href = "/";
-        }}
+        onClick={handleSignOut}
         className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs text-[#E84B35] hover:bg-[#FFEBE8] transition-colors font-medium cursor-pointer active:scale-95"
       >
         <LogOut className="h-3.5 w-3.5" />
@@ -184,7 +190,7 @@ export function FloatingToolbar({
           <div className="w-5 h-[1px] bg-[#EDE5D9]" />
 
           <button
-            ref={profileTriggerRef}
+            data-profile-trigger="true"
             type="button"
             onClick={() => setProfileOpen((prev) => !prev)}
             title={`Signed in as ${displayName}`}
@@ -246,7 +252,7 @@ export function FloatingToolbar({
 
         <div className="relative flex-1 min-w-0">
           <button
-            ref={profileTriggerRef}
+            data-profile-trigger="true"
             type="button"
             onClick={() => setProfileOpen((prev) => !prev)}
             aria-label="User Profile"
