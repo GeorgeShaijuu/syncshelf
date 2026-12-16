@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { RecentSpaceCardSkeleton } from "@/components/ui/lottie-skeleton";
+import { getClientCachedData, setClientCachedData } from "@/lib/cache/client-cache";
+import { enqueueAsyncSync } from "@/lib/sync/async-sync-queue";
 
 interface RecentSpace {
   id: string;
@@ -66,22 +68,40 @@ export default function SpacesCollectionPage() {
     return workspaces.find((w) => w.isOwner) || null;
   }, [workspaces]);
 
-  // Load recently visited spaces
+  const recentCacheKey = user?.uid ? `recent_spaces_${user.uid}` : "recent_spaces_anon";
+
+  // Storage-first hydration + asynchronous QPM sync for recently visited spaces
   const fetchRecentSpaces = React.useCallback(async () => {
-    try {
+    const cached = getClientCachedData<RecentSpace[]>(recentCacheKey, 5 * 60 * 1000);
+    if (cached) {
+      setRecentSpaces(cached);
+      setLoadingRecent(false);
+    } else {
       setLoadingRecent(true);
-      const headers = await getAuthHeaders();
-      const res = await fetch("/api/user/recent-spaces", { headers });
-      if (res.ok) {
-        const data = await res.json();
-        setRecentSpaces(data.recentSpaces || []);
-      }
+    }
+
+    try {
+      await enqueueAsyncSync(
+        recentCacheKey,
+        activeWorkspace?.id || user?.uid || "spaces",
+        async () => {
+          const headers = await getAuthHeaders();
+          const res = await fetch("/api/user/recent-spaces", { headers });
+          if (res.ok) {
+            const data = await res.json();
+            const list: RecentSpace[] = data.recentSpaces || [];
+            setRecentSpaces(list);
+            setClientCachedData(recentCacheKey, list);
+          }
+        },
+        { minIntervalMs: 60_000, force: !cached }
+      );
     } catch (err) {
       console.error("[Spaces] Failed loading recent spaces:", err);
     } finally {
       setLoadingRecent(false);
     }
-  }, []);
+  }, [recentCacheKey, activeWorkspace?.id, user?.uid]);
 
   React.useEffect(() => {
     fetchRecentSpaces();
@@ -97,7 +117,11 @@ export default function SpacesCollectionPage() {
         method: "DELETE",
         headers,
       });
-      setRecentSpaces((prev) => prev.filter((s) => s.shareId !== shareId));
+      setRecentSpaces((prev) => {
+        const next = prev.filter((s) => s.shareId !== shareId);
+        setClientCachedData(recentCacheKey, next);
+        return next;
+      });
     } catch (err) {
       console.error("[Spaces] Failed dismissing space:", err);
     }

@@ -12,8 +12,16 @@ import {
   listItemsQuerySchema,
   ClipboardItem,
 } from "@/lib/validation/item";
-import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
+import {
+  publishWorkspaceEvent,
+  getWorkspaceEventVersion,
+} from "@/lib/realtime/workspace-events";
 import { normalizeWorkspaceSettings } from "@/lib/validation/workspace";
+import {
+  createWorkspaceRlsContext,
+  getRlsItemsCollection,
+} from "@/lib/authz/rls-context";
+import { limitRequest, getOrSetCache, invalidateCache } from "@/lib/redis/client";
 
 interface RouteParams {
   params: Promise<{
@@ -41,17 +49,51 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const adminDb = getAdminDb();
     const role = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
 
-    if (!canViewWorkspace(role)) {
+    if (!canViewWorkspace(role) || !role) {
       return NextResponse.json(
         { error: "Forbidden: You are not an active member of this workspace" },
         { status: 403 }
       );
     }
 
+    const rlsCtx = createWorkspaceRlsContext({
+      actorUid: user.uid,
+      workspaceId,
+      role,
+    });
+
+    const rateCheck = await limitRequest({
+      key: `ws_items_read:${user.uid}:${workspaceId}`,
+      limit: 60,
+      windowSeconds: 60,
+    });
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "Too many read requests. Using cached items." },
+        { status: 429, headers: { "Retry-After": rateCheck.resetSeconds.toString() } }
+      );
+    }
+
     // Parse and validate query parameters
     const url = new URL(req.url);
-    const queryParams = Object.fromEntries(url.searchParams.entries());
-    const parseResult = listItemsQuerySchema.safeParse(queryParams);
+    const sinceParam = url.searchParams.get("since");
+    const sinceEpoch = sinceParam ? Number(sinceParam) : 0;
+    if (sinceEpoch > 0 && !url.searchParams.get("cursor")) {
+      const evtVersion = await getWorkspaceEventVersion(workspaceId).catch(() => null);
+      if (evtVersion && evtVersion.version <= sinceEpoch) {
+        return NextResponse.json({
+          unchanged: true,
+          version: evtVersion.version,
+          items: [],
+          hasMore: false,
+          nextCursor: null,
+        });
+      }
+    }
+
+    const rawParams = Object.fromEntries(url.searchParams.entries());
+    delete rawParams.since;
+    const parseResult = listItemsQuerySchema.safeParse(rawParams);
 
     if (!parseResult.success) {
       return NextResponse.json(
@@ -64,74 +106,90 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     }
 
     const { limit, cursor, type, pinned, search } = parseResult.data;
-    const itemsCollection = adminDb
-      .collection("workspaces")
-      .doc(workspaceId)
-      .collection("items");
+    const itemsCollection = getRlsItemsCollection(adminDb, rlsCtx);
 
-    let query: FirebaseFirestore.Query = itemsCollection;
+    const canServeFromCache = !cursor && (!search || !search.trim());
+    const cacheKey = `ws_items_cache:${workspaceId}:${type || "all"}:${pinned || "all"}:${limit}`;
 
-    // Apply type filter if provided
-    if (type) {
-      query = query.where("type", "==", type);
-    }
+    const fetchPage = async () => {
+      let query: FirebaseFirestore.Query = itemsCollection;
 
-    // Apply pinned filter if provided
-    if (pinned !== undefined) {
-      query = query.where("isPinned", "==", pinned === "true");
-    }
-
-    // Order newest first
-    query = query.orderBy("createdAt", "desc");
-
-    // Cursor pagination (using startAfter on doc snapshot)
-    if (cursor) {
-      const cursorDoc = await itemsCollection.doc(cursor).get();
-      if (cursorDoc.exists) {
-        query = query.startAfter(cursorDoc);
+      // Apply type filter if provided
+      if (type) {
+        query = query.where("type", "==", type);
       }
-    }
 
-    // Fetch limit + 1 to detect whether there is a next page
-    const snapshot = await query.limit(limit + 1).get();
-    const hasMore = snapshot.docs.length > limit;
-    const docs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
+      // Apply pinned filter if provided
+      if (pinned !== undefined) {
+        query = query.where("isPinned", "==", pinned === "true");
+      }
 
-    let items: ClipboardItem[] = docs.map((doc) => {
-      const data = doc.data();
-      const createdAt = data.createdAt instanceof Timestamp
-        ? data.createdAt.toDate().toISOString()
-        : new Date().toISOString();
-      const updatedAt = data.updatedAt instanceof Timestamp
-        ? data.updatedAt.toDate().toISOString()
-        : new Date().toISOString();
+      // Order newest first
+      query = query.orderBy("createdAt", "desc");
 
+      // Cursor pagination (using startAfter on doc snapshot)
+      if (cursor) {
+        const cursorDoc = await itemsCollection.doc(cursor).get();
+        if (cursorDoc.exists) {
+          query = query.startAfter(cursorDoc);
+        }
+      }
+
+      // Fetch limit + 1 to detect whether there is a next page
+      const snapshot = await query.limit(limit + 1).get();
+      const hasMore = snapshot.docs.length > limit;
+      const docs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
+
+      const mappedItems: ClipboardItem[] = docs.map((doc) => {
+        const data = doc.data();
+        const createdAt = data.createdAt instanceof Timestamp
+          ? data.createdAt.toDate().toISOString()
+          : new Date().toISOString();
+        const updatedAt = data.updatedAt instanceof Timestamp
+          ? data.updatedAt.toDate().toISOString()
+          : new Date().toISOString();
+
+        return {
+          id: doc.id,
+          workspaceId,
+          type: data.type,
+          title: data.title,
+          content: data.content,
+          language: data.language || undefined,
+          calendarDate: data.calendarDate || undefined,
+          originalFileName: data.originalFileName || undefined,
+          objectKey: data.objectKey || undefined,
+          mimeType: data.mimeType || undefined,
+          sizeBytes: typeof data.sizeBytes === "number" ? data.sizeBytes : undefined,
+          createdBy: data.createdBy,
+          createdByUid: data.createdByUid || data.createdBy || undefined,
+          createdByDisplayName: data.createdByDisplayName || undefined,
+          createdByAvatarUrl: data.createdByAvatarUrl || undefined,
+          updatedByUid: data.updatedByUid || undefined,
+          updatedByDisplayName: data.updatedByDisplayName || undefined,
+          updatedByAvatarUrl: data.updatedByAvatarUrl || undefined,
+          createdAt,
+          updatedAt,
+          isPinned: Boolean(data.isPinned),
+          tags: Array.isArray(data.tags) ? data.tags : [],
+          contentLength: data.contentLength || data.content?.length || 0,
+        };
+      });
+
+      const computedNextCursor = hasMore && docs.length > 0 ? docs[docs.length - 1].id : null;
       return {
-        id: doc.id,
-        workspaceId,
-        type: data.type,
-        title: data.title,
-        content: data.content,
-        language: data.language || undefined,
-        calendarDate: data.calendarDate || undefined,
-        originalFileName: data.originalFileName || undefined,
-        objectKey: data.objectKey || undefined,
-        mimeType: data.mimeType || undefined,
-        sizeBytes: typeof data.sizeBytes === "number" ? data.sizeBytes : undefined,
-        createdBy: data.createdBy,
-        createdByUid: data.createdByUid || data.createdBy || undefined,
-        createdByDisplayName: data.createdByDisplayName || undefined,
-        createdByAvatarUrl: data.createdByAvatarUrl || undefined,
-        updatedByUid: data.updatedByUid || undefined,
-        updatedByDisplayName: data.updatedByDisplayName || undefined,
-        updatedByAvatarUrl: data.updatedByAvatarUrl || undefined,
-        createdAt,
-        updatedAt,
-        isPinned: Boolean(data.isPinned),
-        tags: Array.isArray(data.tags) ? data.tags : [],
-        contentLength: data.contentLength || data.content?.length || 0,
+        items: mappedItems,
+        nextCursor: computedNextCursor,
+        hasMore,
       };
-    });
+    };
+
+    const pageData = canServeFromCache
+      ? await getOrSetCache(cacheKey, 20, fetchPage)
+      : await fetchPage();
+
+    let items = pageData.items;
+    const { nextCursor, hasMore } = pageData;
 
     // Substring search filter (title, content, tags) for the retrieved items batch
     if (search && search.trim()) {
@@ -144,12 +202,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const nextCursor = hasMore && docs.length > 0 ? docs[docs.length - 1].id : null;
-
     return NextResponse.json({
       items,
       nextCursor,
       hasMore,
+      version: Date.now(),
     });
   } catch (error) {
     console.error("[SyncShelf Items API] GET items error:", error);
@@ -180,12 +237,18 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const adminDb = getAdminDb();
     const role = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
 
-    if (!canCreateItem(role)) {
+    if (!canCreateItem(role) || !role) {
       return NextResponse.json(
         { error: "Forbidden: Only workspace owners and editors can create clipboard items" },
         { status: 403 }
       );
     }
+
+    const rlsCtx = createWorkspaceRlsContext({
+      actorUid: user.uid,
+      workspaceId,
+      role,
+    });
 
     const body = await req.json().catch(() => ({}));
     const parseResult = createItemSchema.safeParse(body);
@@ -224,10 +287,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     );
 
     const now = FieldValue.serverTimestamp();
-    const itemsCollection = adminDb
-      .collection("workspaces")
-      .doc(workspaceId)
-      .collection("items");
+    const itemsCollection = getRlsItemsCollection(adminDb, rlsCtx);
 
     const newDocRef = itemsCollection.doc();
     const itemId = newDocRef.id;
@@ -261,6 +321,12 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       itemId: newDocRef.id,
       actorUid: user.uid,
     });
+    await invalidateCache(
+      `ws_items_cache:${workspaceId}:all:all:40`,
+      `ws_items_cache:${workspaceId}:all:all:100`,
+      `ws_items_cache:${workspaceId}:${type}:all:40`,
+      `ws_items_cache:${workspaceId}:${type}:all:100`
+    );
 
     const createdItem: ClipboardItem = {
       ...itemData,

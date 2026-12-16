@@ -20,6 +20,10 @@ import {
   getClientCachedData,
   setClientCachedData,
 } from "@/lib/cache/client-cache";
+import {
+  enqueueAsyncSync,
+  markSyncCompleted,
+} from "@/lib/sync/async-sync-queue";
 
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline" | "error";
 export type FilterType =
@@ -208,7 +212,7 @@ export function useWorkspaceItems({
     }
   }, [filterType, workspaceId, itemsCacheKey]);
 
-  // Full Refresh Trigger
+  // Full Refresh Trigger — coalesced via QPM async sync queue + prior sync context
   const refresh = React.useCallback(
     async (opts?: { silent?: boolean }) => {
       const isSilent = opts?.silent ?? false;
@@ -216,49 +220,75 @@ export function useWorkspaceItems({
         setLoading(true);
       }
       setError(null);
-      try {
-        const headers = await getAuthHeaders();
-        const params = new URLSearchParams();
-        params.set("limit", String(pageSize));
-        if (filterType !== "all" && filterType !== "pinned") {
-          params.set("type", filterType);
-        } else if (filterType === "pinned") {
-          params.set("pinned", "true");
-        }
-        if (searchQuery.trim()) {
-          params.set("search", searchQuery.trim());
-        }
 
-        const res = await fetch(
-          `/api/workspaces/${workspaceId}/items?${params.toString()}`,
-          { headers }
-        );
-        const data = await res.json();
-        if (res.ok && data.items) {
-          const freshMap = new Map<string, ClipboardItem>();
-          for (const item of data.items) {
-            freshMap.set(item.id, item);
+      const syncKey = itemsCacheKey || `ws_items_${workspaceId}_${filterType}`;
+      await enqueueAsyncSync(
+        syncKey,
+        workspaceId,
+        async (ctx) => {
+          try {
+            const headers = await getAuthHeaders();
+            const params = new URLSearchParams();
+            params.set("limit", String(pageSize));
+            if (filterType !== "all" && filterType !== "pinned") {
+              params.set("type", filterType);
+            } else if (filterType === "pinned") {
+              params.set("pinned", "true");
+            }
+            if (searchQuery.trim()) {
+              params.set("search", searchQuery.trim());
+            }
+            if (isSilent && ctx.previousSyncedAt > 0 && !searchQuery.trim()) {
+              params.set("since", String(ctx.previousSyncedAt));
+            }
+
+            const res = await fetch(
+              `/api/workspaces/${workspaceId}/items?${params.toString()}`,
+              { headers }
+            );
+            const data = await res.json();
+            if (res.ok && data.unchanged) {
+              setConnectionState("live");
+              setLastSyncedAt(new Date());
+              lastConfirmedServerSyncRef.current = Date.now();
+              return;
+            }
+            if (res.ok && data.items) {
+              const freshMap = new Map<string, ClipboardItem>();
+              for (const item of data.items) {
+                freshMap.set(item.id, item);
+              }
+              setRealtimeMap(freshMap);
+              setPaginatedMap(new Map());
+              setNextCursor(data.nextCursor || null);
+              setHasMore(Boolean(data.hasMore));
+              setLastSyncedAt(new Date());
+              lastConfirmedServerSyncRef.current = Date.now();
+              setConnectionState("live");
+              setIsFromCache(false);
+            }
+          } catch (err: any) {
+            if (!isSilent) {
+              setError(err.message || "Failed to refresh items");
+            }
+            throw err;
+          } finally {
+            if (!isSilent) {
+              setLoading(false);
+            }
           }
-          setRealtimeMap(freshMap);
-          setPaginatedMap(new Map());
-          setNextCursor(data.nextCursor || null);
-          setHasMore(Boolean(data.hasMore));
-          setLastSyncedAt(new Date());
-          lastConfirmedServerSyncRef.current = Date.now();
-          setConnectionState("live");
-          setIsFromCache(false);
+        },
+        {
+          minIntervalMs: 60_000,
+          force: !isSilent,
         }
-      } catch (err: any) {
-        if (!isSilent) {
-          setError(err.message || "Failed to refresh items");
-        }
-      } finally {
-        if (!isSilent) {
-          setLoading(false);
-        }
+      );
+
+      if (!isSilent) {
+        setLoading(false);
       }
     },
-    [workspaceId, pageSize, filterType, searchQuery]
+    [workspaceId, itemsCacheKey, pageSize, filterType, searchQuery]
   );
 
   // Online / Offline network status listeners
@@ -475,12 +505,19 @@ export function useWorkspaceItems({
         }
 
         // Update cursor for pagination based on the oldest document in the realtime window
+        let resolvedCursor = nextCursor;
         if (incomingDocs.length > 0) {
           const oldestDoc = incomingDocs[incomingDocs.length - 1];
+          resolvedCursor = oldestDoc.id;
           setNextCursor((prev) => (prev ? prev : oldestDoc.id));
         }
         if (incomingDocs.length < pageSize) {
           setHasMore(false);
+        }
+        if (!fromCache && itemsCacheKey) {
+          markSyncCompleted(itemsCacheKey, workspaceId, {
+            cursor: resolvedCursor,
+          });
         }
       },
       (snapshotError: any) => {
@@ -585,6 +622,11 @@ export function useWorkspaceItems({
 
       setNextCursor(data.nextCursor || null);
       setHasMore(Boolean(data.hasMore));
+      if (itemsCacheKey) {
+        markSyncCompleted(itemsCacheKey, workspaceId, {
+          cursor: data.nextCursor || null,
+        });
+      }
     } catch (err: any) {
       console.error("[SyncShelf Realtime] loadMore error:", err);
       setError(err.message || "Failed to load older items");
@@ -748,12 +790,12 @@ export function useWorkspaceItems({
     });
   }, []);
 
-  // Persist merged items to local cache whenever items change (for instant page transitions/reload)
+  // Persist merged items to hashed local storage whenever items change (for instant page transitions/reload)
   React.useEffect(() => {
     if (!itemsCacheKey || loading) return;
     const stableItems = mergedItems.filter((it) => !it.id.startsWith("temp_")).slice(0, pageSize);
-    setClientCachedData(itemsCacheKey, stableItems);
-  }, [itemsCacheKey, mergedItems, loading, pageSize]);
+    setClientCachedData(itemsCacheKey, stableItems, { cursor: nextCursor });
+  }, [itemsCacheKey, mergedItems, loading, pageSize, nextCursor]);
 
   return {
     items: filteredItems,

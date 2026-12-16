@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useWorkspace } from "@/features/workspaces/workspace-context";
 import { useWorkspaceItemsContext } from "@/features/clipboard/workspace-items-context";
-import { CalendarView } from "@/features/calendar/calendar-view";
 import { ClayButton } from "@/components/ui/clay";
 import { Calendar as CalendarIcon } from "lucide-react";
 import {
@@ -14,8 +14,16 @@ import {
 } from "@/features/clipboard/capture";
 import { getAuthHeaders } from "@/features/auth/auth-helpers";
 import { uploadFileToR2 } from "@/features/clipboard/r2-upload-client";
-import { QuickCaptureModal } from "@/features/clipboard/quick-capture-modal";
 import { ClipboardItem, formatLocalDateString } from "@/lib/validation/item";
+
+const CalendarView = dynamic(
+  () => import("@/features/calendar/calendar-view").then((m) => m.CalendarView),
+  { ssr: false }
+);
+const QuickCaptureModal = dynamic(
+  () => import("@/features/clipboard/quick-capture-modal").then((m) => m.QuickCaptureModal),
+  { ssr: false }
+);
 
 export default function CalendarPage() {
   const { activeWorkspace } = useWorkspace();

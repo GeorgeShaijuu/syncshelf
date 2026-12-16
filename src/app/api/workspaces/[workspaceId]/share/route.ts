@@ -14,7 +14,7 @@ import {
   SharePermission,
 } from "@/lib/validation/share";
 import { logAuditEvent } from "@/lib/audit/audit-logger";
-import { invalidateCache } from "@/lib/redis/client";
+import { invalidateCache, getOrSetCache } from "@/lib/redis/client";
 import { getAppBaseUrl } from "@/lib/env";
 import { publishWorkspaceEvent } from "@/lib/realtime/workspace-events";
 
@@ -51,10 +51,14 @@ async function ensurePublicSharePointer(
   workspaceId: string
 ): Promise<void> {
   try {
-    await adminDb
-      .collection("publicSharePointers")
-      .doc(shareId)
-      .set({ shareId, workspaceId }, { merge: true });
+    await getOrSetCache(`ptr_ok:${shareId}`, 300, async () => {
+      const pointerRef = adminDb.collection("publicSharePointers").doc(shareId);
+      const snap = await pointerRef.get();
+      if (!snap.exists || snap.data()?.workspaceId !== workspaceId) {
+        await pointerRef.set({ shareId, workspaceId }, { merge: true });
+      }
+      return workspaceId;
+    });
   } catch (err) {
     console.warn("[SyncShelf Share API] Failed ensuring publicSharePointer:", err);
   }
@@ -509,6 +513,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         { status: 503 }
       );
     }
+    if (code === "FIRESTORE_QUOTA_EXCEEDED") {
+      return NextResponse.json(
+        { error: "Firestore daily quota exceeded. Please try again after reset or upgrade the Firebase plan.", code },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: "Internal server error loading workspace share settings", code },
       { status: 500 }
@@ -947,6 +957,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     if (code === "ADMIN_CONFIG_MISSING") {
       return NextResponse.json(
         { error: "Server Firebase Admin credentials are not configured on this deployment.", code },
+        { status: 503 }
+      );
+    }
+    if (code === "FIRESTORE_QUOTA_EXCEEDED") {
+      return NextResponse.json(
+        { error: "Firestore daily quota exceeded. Please try again after reset or upgrade the Firebase plan.", code },
         { status: 503 }
       );
     }

@@ -3,6 +3,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { canViewWorkspace, getWorkspaceMemberRole } from "@/lib/authz/permissions";
 import { updateAndGetPresence, getActivePresence } from "@/lib/presence/presence-store";
+import { getOrSetCache } from "@/lib/redis/client";
 import { CollaboratorPresence } from "@/features/presence/presence-types";
 
 interface RouteParams {
@@ -31,7 +32,11 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
 
     const adminDb = getAdminDb();
-    const role = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
+    const role = await getOrSetCache(
+      `presence_role:${workspaceId}:${user.uid}`,
+      60,
+      () => getWorkspaceMemberRole(adminDb, workspaceId, user.uid)
+    );
 
     if (!canViewWorkspace(role)) {
       return NextResponse.json(
@@ -81,7 +86,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     }
 
     const adminDb = getAdminDb();
-    const role = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
+    const role = await getOrSetCache(
+      `presence_role:${workspaceId}:${user.uid}`,
+      60,
+      () => getWorkspaceMemberRole(adminDb, workspaceId, user.uid)
+    );
 
     if (!canViewWorkspace(role)) {
       return NextResponse.json(

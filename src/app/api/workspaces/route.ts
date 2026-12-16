@@ -4,6 +4,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { createWorkspaceSchema, normalizeWorkspaceSettings } from "@/lib/validation/workspace";
 import { hasFirebaseAdminConfig } from "@/lib/env";
+import { limitRequest, getOrSetCache, invalidateCache } from "@/lib/redis/client";
 
 /**
  * POST /api/workspaces
@@ -134,6 +135,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: result.message }, { status: 409 });
     }
 
+    await invalidateCache(`ws_list:${user.uid}`);
+
     return NextResponse.json(result.workspace, { status: 201 });
   } catch (error) {
     console.error("[SyncShelf API] Error creating workspace:", error);
@@ -180,70 +183,82 @@ export async function GET(req: NextRequest) {
     const adminDb = getAdminDb();
     const uid = user.uid;
 
-    // Fetch the user's membership index
-    const membershipsSnapshot = await adminDb
-      .collection("users")
-      .doc(uid)
-      .collection("workspaceMemberships")
-      .get();
-
-    if (membershipsSnapshot.empty) {
-      return NextResponse.json({ workspaces: [] }, { status: 200 });
+    const rateCheck = await limitRequest({
+      key: `ws_list:${uid}`,
+      limit: 30,
+      windowSeconds: 60,
+    });
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "Rate limit exceeded listing workspaces" },
+        { status: 429, headers: { "Retry-After": rateCheck.resetSeconds.toString() } }
+      );
     }
 
-    // Resolve referenced workspaces and verify membership concurrently via Promise.all
-    const workspacePromises = membershipsSnapshot.docs.map(async (membershipDoc) => {
-      const membershipData = membershipDoc.data();
-      const workspaceId = membershipData.workspaceId || membershipDoc.id;
+    const workspaces = await getOrSetCache(`ws_list:${uid}`, 30, async () => {
+      // Fetch the user's membership index
+      const membershipsSnapshot = await adminDb
+        .collection("users")
+        .doc(uid)
+        .collection("workspaceMemberships")
+        .get();
 
-      try {
-        const [workspaceDoc, memberDoc] = await Promise.all([
-          adminDb.collection("workspaces").doc(workspaceId).get(),
-          adminDb
-            .collection("workspaces")
-            .doc(workspaceId)
-            .collection("members")
-            .doc(uid)
-            .get(),
-        ]);
-
-        if (!workspaceDoc.exists) {
-          // Stale index reference, skip
-          return null;
-        }
-
-        const workspaceData = workspaceDoc.data();
-        const isAuthoritativeOwner = workspaceData?.ownerUid === uid;
-
-        if (!isAuthoritativeOwner && (!memberDoc.exists || memberDoc.data()?.status !== "active")) {
-          // Inactive or revoked membership, skip
-          return null;
-        }
-
-        const role = isAuthoritativeOwner
-          ? "owner"
-          : memberDoc.data()?.role || membershipData.role;
-
-        return {
-          id: workspaceDoc.id,
-          name: workspaceData?.name || membershipData.workspaceName,
-          ownerUid: workspaceData?.ownerUid || membershipData.ownerUid,
-          ownerDisplayName: workspaceData?.ownerDisplayName || undefined,
-          role,
-          memberCount: workspaceData?.memberCount || 1,
-          hasActiveShare: Boolean(workspaceData?.hasActiveShare),
-          isOwner: role === "owner",
-          settings: normalizeWorkspaceSettings(workspaceData?.settings),
-          createdAt: workspaceData?.createdAt?.toDate?.()?.toISOString() || null,
-        };
-      } catch (docErr) {
-        console.warn(`[SyncShelf API] Failed resolving workspace ${workspaceId}:`, docErr);
-        return null;
+      if (membershipsSnapshot.empty) {
+        return [];
       }
-    });
 
-    const resolvedWorkspaces = await Promise.all(workspacePromises);
-    const workspaces = resolvedWorkspaces.filter(Boolean);
+      // Resolve referenced workspaces and verify membership concurrently via Promise.all
+      const workspacePromises = membershipsSnapshot.docs.map(async (membershipDoc) => {
+        const membershipData = membershipDoc.data();
+        const workspaceId = membershipData.workspaceId || membershipDoc.id;
+
+        try {
+          const [workspaceDoc, memberDoc] = await Promise.all([
+            adminDb.collection("workspaces").doc(workspaceId).get(),
+            adminDb
+              .collection("workspaces")
+              .doc(workspaceId)
+              .collection("members")
+              .doc(uid)
+              .get(),
+          ]);
+
+          if (!workspaceDoc.exists) {
+            return null;
+          }
+
+          const workspaceData = workspaceDoc.data();
+          const isAuthoritativeOwner = workspaceData?.ownerUid === uid;
+
+          if (!isAuthoritativeOwner && (!memberDoc.exists || memberDoc.data()?.status !== "active")) {
+            return null;
+          }
+
+          const role = isAuthoritativeOwner
+            ? "owner"
+            : memberDoc.data()?.role || membershipData.role;
+
+          return {
+            id: workspaceDoc.id,
+            name: workspaceData?.name || membershipData.workspaceName,
+            ownerUid: workspaceData?.ownerUid || membershipData.ownerUid,
+            ownerDisplayName: workspaceData?.ownerDisplayName || undefined,
+            role,
+            memberCount: workspaceData?.memberCount || 1,
+            hasActiveShare: Boolean(workspaceData?.hasActiveShare),
+            isOwner: role === "owner",
+            settings: normalizeWorkspaceSettings(workspaceData?.settings),
+            createdAt: workspaceData?.createdAt?.toDate?.()?.toISOString() || null,
+          };
+        } catch (docErr) {
+          console.warn(`[SyncShelf API] Failed resolving workspace ${workspaceId}:`, docErr);
+          return null;
+        }
+      });
+
+      const resolvedWorkspaces = await Promise.all(workspacePromises);
+      return resolvedWorkspaces.filter(Boolean);
+    });
 
     return NextResponse.json({ workspaces }, { status: 200 });
   } catch (error) {

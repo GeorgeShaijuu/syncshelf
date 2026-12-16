@@ -10,6 +10,7 @@ import {
   getClientCachedData,
   setClientCachedData,
 } from "@/lib/cache/client-cache";
+import { enqueueAsyncSync } from "@/lib/sync/async-sync-queue";
 
 export interface Workspace {
   id: string;
@@ -91,21 +92,24 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setLoading(true);
     }
 
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch("/api/workspaces", { headers });
-      if (res.ok) {
-        const data = await res.json();
-        const list: Workspace[] = data.workspaces || [];
-        setWorkspaces(list);
-        persistWorkspaces(user.uid, list);
-        setActiveWorkspace((prev) => resolveActive(list, prev));
-      }
-    } catch (err) {
-      console.error("[SyncShelf] Failed fetching workspaces:", err);
-    } finally {
-      setLoading(false);
-    }
+    // Storage-first: execute server workspace list check asynchronously at most once per minute
+    await enqueueAsyncSync(
+      cacheKey,
+      user.uid,
+      async () => {
+        const headers = await getAuthHeaders();
+        const res = await fetch("/api/workspaces", { headers });
+        if (res.ok) {
+          const data = await res.json();
+          const list: Workspace[] = data.workspaces || [];
+          setWorkspaces(list);
+          persistWorkspaces(user.uid, list);
+          setActiveWorkspace((prev) => resolveActive(list, prev));
+        }
+      },
+      { minIntervalMs: 60_000, force: !cached || cached.length === 0 }
+    );
+    setLoading(false);
   }, [user, persistWorkspaces, resolveActive]);
 
   React.useEffect(() => {

@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { getRedisClient } from "@/lib/redis/client";
+import { getRedisClient, invalidateCache } from "@/lib/redis/client";
 import { getAdminDb } from "@/lib/firebase/admin";
 
 export type WorkspaceEventType =
@@ -70,6 +70,7 @@ export async function publishWorkspaceEvent(
     } catch (err) {
       console.warn("[WorkspaceEvents] Redis publish warning:", err);
     }
+    invalidateCache(`pub_share_items:${workspaceId}:all`).catch(() => {});
   }
 
   scheduleCoalescedWebhook(workspaceId, { ...event, timestamp: version });

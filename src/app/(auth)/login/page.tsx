@@ -8,6 +8,7 @@ import { getFirebaseAuth } from "@/lib/firebase/client";
 import { useAuth } from "@/features/auth/auth-context";
 import { AuthGuard } from "@/features/auth/auth-guard";
 import { formatAuthError, getReturnUrlFromSearchParams } from "@/features/auth/auth-helpers";
+import { getKeepMeSignedInPreference } from "@/lib/auth/browser-session";
 import { OrganicBackgroundArtwork } from "@/components/ui/organic-background-artwork";
 import { ClayButton, ClayInput, ClaySurface } from "@/components/ui/clay";
 import { Layers, Loader2, ArrowRight, ShieldCheck, KeyRound, Sparkles } from "lucide-react";
@@ -22,6 +23,9 @@ function LoginForm() {
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [keepSignedIn, setKeepSignedIn] = React.useState<boolean>(() =>
+    getKeepMeSignedInPreference()
+  );
 
   const [error, setError] = React.useState<string | null>(null);
   const [infoMessage, setInfoMessage] = React.useState<string | null>(null);
@@ -41,7 +45,7 @@ function LoginForm() {
 
     setLoading(true);
     try {
-      await signIn(email.trim(), password);
+      await signIn(email.trim(), password, keepSignedIn);
       router.push(targetReturnUrl);
     } catch (err) {
       setError(formatAuthError(err));
@@ -55,7 +59,7 @@ function LoginForm() {
     setInfoMessage(null);
     setGoogleLoading(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(keepSignedIn);
       router.push(targetReturnUrl);
     } catch (err) {
       setError(formatAuthError(err));
@@ -209,6 +213,21 @@ function LoginForm() {
               required
             />
           </div>
+
+          <label className="flex items-center justify-between gap-2 pt-0.5 cursor-pointer select-none">
+            <span className="inline-flex items-center gap-2 text-xs text-[#5E574F] font-medium">
+              <input
+                type="checkbox"
+                checked={keepSignedIn}
+                onChange={(e) => setKeepSignedIn(e.target.checked)}
+                className="h-4 w-4 rounded border-[#D8CFC1] text-[#F58B35] accent-[#F58B35] cursor-pointer"
+              />
+              <span>Keep me signed in</span>
+            </span>
+            <span className="text-[10.5px] text-[#9A9187]">
+              Checked locally in browser
+            </span>
+          </label>
 
           <ClayButton
             type="submit"

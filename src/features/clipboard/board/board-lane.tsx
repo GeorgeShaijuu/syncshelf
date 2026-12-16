@@ -182,6 +182,20 @@ export function BoardLane({
 }: BoardLaneProps) {
   const scrollAreaRef = React.useRef<HTMLDivElement | null>(null);
   const [shelfReactionTick, setShelfReactionTick] = React.useState(0);
+  const INITIAL_VISIBLE_CARDS = 12;
+  const [visibleCount, setVisibleCount] = React.useState(INITIAL_VISIBLE_CARDS);
+
+  React.useEffect(() => {
+    setVisibleCount((prev) =>
+      items.length <= INITIAL_VISIBLE_CARDS ? INITIAL_VISIBLE_CARDS : Math.max(prev, INITIAL_VISIBLE_CARDS)
+    );
+  }, [lane.id, items.length]);
+
+  const visibleItems = React.useMemo(
+    () => items.slice(0, visibleCount),
+    [items, visibleCount]
+  );
+  const remainingCount = Math.max(0, items.length - visibleItems.length);
 
   const renderCard = (item: ClipboardItem) => {
     switch (lane.id) {
@@ -358,47 +372,61 @@ export function BoardLane({
             </p>
           </div>
         ) : (
-          items.map((item) => {
-            const isSelected = selectedItemIds.has(item.id);
+          <>
+            {visibleItems.map((item) => {
+              const isSelected = selectedItemIds.has(item.id);
 
-            return (
-              <div
-                key={item.id}
-                onClick={
-                  isSelectMode ? () => onToggleSelectItem(item.id) : undefined
-                }
-                className={cn(
-                  "relative transition-all",
-                  isSelectMode && "cursor-pointer"
-                )}
-              >
-                {/* Select Mode Checkbox Overlay */}
-                {isSelectMode && (
-                  <div className="absolute top-2.5 left-2.5 z-20">
-                    <div
-                      className={cn(
-                        "h-5 w-5 rounded-md border flex items-center justify-center shadow-xs transition-colors",
-                        isSelected
-                          ? "bg-[#F28A32] border-[#F28A32] text-white"
-                          : "bg-white/90 border-[#D2CCC0] text-transparent hover:border-[#F28A32]"
-                      )}
-                    >
-                      <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                    </div>
-                  </div>
-                )}
-
+              return (
                 <div
+                  key={item.id}
+                  onClick={
+                    isSelectMode ? () => onToggleSelectItem(item.id) : undefined
+                  }
                   className={cn(
-                    "transition-transform",
-                    isSelectMode && isSelected && "scale-[0.98] ring-2 ring-[#F28A32] rounded-2xl"
+                    "relative transition-all",
+                    isSelectMode && "cursor-pointer"
                   )}
                 >
-                  {renderCard(item)}
+                  {/* Select Mode Checkbox Overlay */}
+                  {isSelectMode && (
+                    <div className="absolute top-2.5 left-2.5 z-20">
+                      <div
+                        className={cn(
+                          "h-5 w-5 rounded-md border flex items-center justify-center shadow-xs transition-colors",
+                          isSelected
+                            ? "bg-[#F28A32] border-[#F28A32] text-white"
+                            : "bg-white/90 border-[#D2CCC0] text-transparent hover:border-[#F28A32]"
+                        )}
+                      >
+                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    className={cn(
+                      "transition-transform",
+                      isSelectMode && isSelected && "scale-[0.98] ring-2 ring-[#F28A32] rounded-2xl"
+                    )}
+                  >
+                    {renderCard(item)}
+                  </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+            {remainingCount > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setVisibleCount((prev) => prev + INITIAL_VISIBLE_CARDS);
+                }}
+                className="w-full py-2 px-3 rounded-xl border border-[#DFD4C8]/80 bg-[#FAF6F1]/80 hover:bg-[#F3ECE4] text-[11px] font-bold text-[#6E6359] transition-colors shadow-xs"
+              >
+                Load {Math.min(INITIAL_VISIBLE_CARDS, remainingCount)} more cards ({remainingCount} remaining)
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>

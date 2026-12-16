@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { verifyAuthToken } from "@/lib/auth/verify-id-token";
 import { toDateSafe } from "@/lib/validation/share";
+import { limitRequest, getOrSetCache, invalidateCache } from "@/lib/redis/client";
 
 const recentSpaceSchema = z.object({
   shareId: z.string().regex(/^[a-zA-Z0-9_-]{4,128}$/, "Invalid shareId"),
@@ -34,45 +35,59 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const adminDb = getAdminDb();
-    
-    // Fetch from recentSpaces collection (fallback to recentShares if recentSpaces is empty)
-    let snap = await adminDb
-      .collection("users")
-      .doc(user.uid)
-      .collection("recentSpaces")
-      .orderBy("lastVisitedAt", "desc")
-      .limit(30)
-      .get();
-
-    if (snap.empty) {
-      snap = await adminDb
-        .collection("users")
-        .doc(user.uid)
-        .collection("recentShares")
-        .orderBy("visitedAt", "desc")
-        .limit(30)
-        .get();
+    const rateCheck = await limitRequest({
+      key: `recent_spaces:${user.uid}`,
+      limit: 40,
+      windowSeconds: 60,
+    });
+    if (!rateCheck.success) {
+      return NextResponse.json(
+        { error: "Rate limit exceeded loading spaces" },
+        { status: 429, headers: { "Retry-After": rateCheck.resetSeconds.toString() } }
+      );
     }
 
-    const recentSpaces = snap.docs.map((doc) => {
-      const data = doc.data();
-      const visitedTime = data.lastVisitedAt || data.visitedAt;
+    const recentSpaces = await getOrSetCache(`recent_spaces:${user.uid}`, 45, async () => {
+      const adminDb = getAdminDb();
 
-      return {
-        id: doc.id,
-        shareId: data.shareId || doc.id,
-        workspaceId: data.workspaceId || null,
-        token: data.token,
-        workspaceName: data.workspaceName || "Shared Space",
-        title: data.title || null,
-        scope: data.scope || "board",
-        effectivePermission: data.effectivePermission || "viewer",
-        ownerDisplayName: data.ownerDisplayName || "Workspace Owner",
-        ownerAvatarUrl: data.ownerAvatarUrl || null,
-        itemCount: typeof data.itemCount === "number" ? data.itemCount : 0,
-        lastVisitedAt: toDateSafe(visitedTime).toISOString(),
-      };
+      // Fetch from recentSpaces collection (fallback to recentShares if recentSpaces is empty)
+      let snap = await adminDb
+        .collection("users")
+        .doc(user.uid)
+        .collection("recentSpaces")
+        .orderBy("lastVisitedAt", "desc")
+        .limit(30)
+        .get();
+
+      if (snap.empty) {
+        snap = await adminDb
+          .collection("users")
+          .doc(user.uid)
+          .collection("recentShares")
+          .orderBy("visitedAt", "desc")
+          .limit(30)
+          .get();
+      }
+
+      return snap.docs.map((doc) => {
+        const data = doc.data();
+        const visitedTime = data.lastVisitedAt || data.visitedAt;
+
+        return {
+          id: doc.id,
+          shareId: data.shareId || doc.id,
+          workspaceId: data.workspaceId || null,
+          token: data.token,
+          workspaceName: data.workspaceName || "Shared Space",
+          title: data.title || null,
+          scope: data.scope || "board",
+          effectivePermission: data.effectivePermission || "viewer",
+          ownerDisplayName: data.ownerDisplayName || "Workspace Owner",
+          ownerAvatarUrl: data.ownerAvatarUrl || null,
+          itemCount: typeof data.itemCount === "number" ? data.itemCount : 0,
+          lastVisitedAt: toDateSafe(visitedTime).toISOString(),
+        };
+      });
     });
 
     return NextResponse.json({ recentSpaces }, { status: 200 });
@@ -157,6 +172,8 @@ export async function POST(req: NextRequest) {
         .set(recordData, { merge: true }),
     ]);
 
+    await invalidateCache(`recent_spaces:${user.uid}`);
+
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {
     console.error("[Recent Spaces API] POST error:", error);
@@ -208,6 +225,8 @@ export async function DELETE(req: NextRequest) {
         .doc(shareId)
         .delete(),
     ]);
+
+    await invalidateCache(`recent_spaces:${user.uid}`);
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {

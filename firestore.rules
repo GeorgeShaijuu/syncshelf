@@ -17,7 +17,17 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
     }
 
-    // User profiles and membership index
+    function isWorkspaceOwner(workspaceId) {
+      return isAuthenticated() &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerUid == request.auth.uid;
+    }
+
+    // Strict Workspace-Scoped RLS boundary: user can read ONLY within workspaces they belong to
+    function hasWorkspaceRlsContext(workspaceId) {
+      return isWorkspaceMember(workspaceId) || isWorkspaceOwner(workspaceId);
+    }
+
+    // User profiles and membership index (strictly self-scoped)
     match /users/{userId} {
       allow get: if isUser(userId);
       allow list: if false;
@@ -27,26 +37,36 @@ service cloud.firestore {
         allow read: if isUser(userId);
         allow write: if false;
       }
+
+      match /recentSpaces/{spaceId} {
+        allow read: if isUser(userId);
+        allow write: if false;
+      }
+
+      match /recentShares/{shareId} {
+        allow read: if isUser(userId);
+        allow write: if false;
+      }
     }
 
-    // Workspaces and subcollections
+    // Workspaces and subcollections (strictly isolated per workspaceId)
     match /workspaces/{workspaceId} {
-      // Direct get allowed only for authenticated members
-      allow get: if isWorkspaceMember(workspaceId);
-      // Deny root collection listing; users discover workspaces via their membership index
+      // Direct get allowed only for authenticated members/owner inside this workspace RLS context
+      allow get: if hasWorkspaceRlsContext(workspaceId);
+      // Deny root collection listing; never crawl across other users' workspaces
       allow list: if false;
       // All client writes are strictly denied (mutations must go through Next.js API / Admin SDK)
       allow write: if false;
 
       // Workspace members subcollection
       match /members/{memberUid} {
-        allow read: if isWorkspaceMember(workspaceId);
+        allow read: if hasWorkspaceRlsContext(workspaceId);
         allow write: if false;
       }
 
-      // Workspace items (clipboard entries)
+      // Workspace items (clipboard entries) strictly scoped to active workspaceId
       match /items/{itemId} {
-        allow read: if isWorkspaceMember(workspaceId);
+        allow read: if hasWorkspaceRlsContext(workspaceId);
         allow write: if false;
       }
 

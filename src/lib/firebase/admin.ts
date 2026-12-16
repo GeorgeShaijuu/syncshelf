@@ -109,6 +109,13 @@ export function classifyServerError(error: unknown): string {
     return "ADMIN_KEY_FORMAT_ERROR";
   }
   if (msg.includes("DEADLINE_EXCEEDED") || rawCode === "4") return "FIRESTORE_DEADLINE_EXCEEDED";
+  if (
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    lower.includes("quota exceeded") ||
+    rawCode === "8"
+  ) {
+    return "FIRESTORE_QUOTA_EXCEEDED";
+  }
   if (msg.includes("UNAVAILABLE") || rawCode === "14") return "FIRESTORE_UNAVAILABLE";
   if (msg.includes("PERMISSION_DENIED") || rawCode === "7") return "FIRESTORE_PERMISSION_DENIED";
   if (msg.includes("UNAUTHENTICATED") || rawCode === "16") return "FIRESTORE_UNAUTHENTICATED";

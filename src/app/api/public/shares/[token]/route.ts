@@ -9,10 +9,15 @@ import {
   PublicShareMetadata,
 } from "@/lib/validation/share";
 import { getClientIp } from "@/lib/security/rate-limiter";
-import { limitRequest } from "@/lib/redis/client";
+import { limitRequest, getOrSetCache } from "@/lib/redis/client";
 import { isR2Configured } from "@/lib/r2/client";
 import { createPresignedGetUrl } from "@/lib/r2/signed-urls";
 import { normalizeWorkspaceSettings } from "@/lib/validation/workspace";
+import {
+  createWorkspaceRlsContext,
+  getRlsItemsCollection,
+} from "@/lib/authz/rls-context";
+import { getWorkspaceEventVersion } from "@/lib/realtime/workspace-events";
 
 interface RouteParams {
   params: Promise<{
@@ -111,14 +116,55 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     } = authResult;
 
     const adminDb = getAdminDb();
-    const itemsCollection = adminDb
-      .collection("workspaces")
-      .doc(workspaceId)
-      .collection("items");
-
     const scope = shareData.scope || "selected_items";
+    const rlsCtx = createWorkspaceRlsContext({
+      actorUid: reqUserUid,
+      workspaceId,
+      role: effectivePermission,
+      scope,
+      itemIds: Array.isArray(shareData.itemIds) ? shareData.itemIds : undefined,
+      isShareContext: true,
+    });
+    const itemsCollection = getRlsItemsCollection(adminDb, rlsCtx);
     const r2Ready = isR2Configured();
-    const publicItems: PublicClipboardItem[] = [];
+
+    // Context-aware delta check: if client passes ?since=<ms> and workspace hasn't changed,
+    // skip Firestore item reads completely (0 reads on repeated background refreshes).
+    const sinceParam = new URL(req.url).searchParams.get("since");
+    const sinceEpoch = sinceParam ? Number(sinceParam) : 0;
+    if (sinceEpoch > 0) {
+      const evtVersion = await getWorkspaceEventVersion(workspaceId).catch(() => null);
+      if (evtVersion && evtVersion.version <= sinceEpoch) {
+        const unchangedMetadata: PublicShareMetadata = {
+          id: shareId,
+          scope,
+          status: "active",
+          accessMode: shareData.accessMode || "public",
+          defaultPermission: shareData.defaultPermission || "viewer",
+          allowPublicEditing: !!shareData.allowPublicEditing,
+          effectivePermission,
+          workspaceName: workspaceData.name || "SyncShelf Workspace",
+          workspaceOwnerName:
+            workspaceData.ownerDisplayName || workspaceData.name || "Workspace Owner",
+          workspaceOwnerAvatarUrl: workspaceData.ownerAvatarUrl || null,
+          workspaceSettings: normalizeWorkspaceSettings(workspaceData.settings),
+          itemCount: 0,
+          title: shareData.title || undefined,
+          createdAt: toDateSafe(shareData.createdAt).toISOString(),
+          expiresAt: shareData.expiresAt ? toDateSafe(shareData.expiresAt).toISOString() : null,
+        };
+        return NextResponse.json(
+          {
+            unchanged: true,
+            version: evtVersion.version,
+            share: unchangedMetadata,
+          },
+          { status: 200, headers: SECURITY_HEADERS }
+        );
+      }
+    }
+
+    let publicItems: PublicClipboardItem[] = [];
 
     if (scope === "item" || scope === "selected_items") {
       // Retrieve only the explicitly shared item IDs
@@ -201,76 +247,85 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         );
       }
     } else {
-      // Board, Calendar, or Workspace scope: Retrieve all active items in the workspace
-      let itemDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
-      try {
-        const allItemsSnap = await itemsCollection.orderBy("createdAt", "desc").get();
-        itemDocs = allItemsSnap.docs;
-      } catch (orderErr) {
-        console.warn("[SyncShelf Public Shares] orderBy fallback to unordered items read:", orderErr);
-        const fallbackSnap = await itemsCollection.get();
-        itemDocs = [...fallbackSnap.docs].sort(
-          (a, b) =>
-            toDateSafe(b.data()?.createdAt).getTime() -
-            toDateSafe(a.data()?.createdAt).getTime()
-        );
-      }
-
-      for (const snap of itemDocs) {
-        const item = snap.data()!;
-        let presignedUrl: string | undefined = undefined;
-        const objectKey = item.objectKey || item.r2ObjectKey;
-        const fileName = item.originalFileName || item.fileName;
-        const fileSizeBytes =
-          typeof item.sizeBytes === "number" ? item.sizeBytes : item.fileSizeBytes;
-
-        if (
-          (item.type === "image" ||
-            item.type === "audio" ||
-            item.type === "video" ||
-            item.type === "file") &&
-          objectKey &&
-          r2Ready
-        ) {
-          const expectedPrefix = `workspaces/${workspaceId}/items/${snap.id}/`;
-          if (objectKey.startsWith(expectedPrefix)) {
-            try {
-              presignedUrl = await createPresignedGetUrl({
-                objectKey,
-                expiresIn: 300,
-                downloadFileName: fileName,
-                contentType: item.mimeType,
-              });
-            } catch (err) {
-              console.error(
-                `[SyncShelf Public Shares] Failed to presign URL for item ${snap.id}:`,
-                err
-              );
-            }
+      // Board, Calendar, or Workspace scope: Cache workspace items in Redis for 15s so
+      // 100 concurrent visitors share 1 Firestore read instead of 100 redundant reads.
+      publicItems = await getOrSetCache<PublicClipboardItem[]>(
+        `pub_share_items:${workspaceId}:all`,
+        15,
+        async () => {
+          const collected: PublicClipboardItem[] = [];
+          let itemDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+          try {
+            const allItemsSnap = await itemsCollection.orderBy("createdAt", "desc").get();
+            itemDocs = allItemsSnap.docs;
+          } catch (orderErr) {
+            console.warn("[SyncShelf Public Shares] orderBy fallback to unordered items read:", orderErr);
+            const fallbackSnap = await itemsCollection.get();
+            itemDocs = [...fallbackSnap.docs].sort(
+              (a, b) =>
+                toDateSafe(b.data()?.createdAt).getTime() -
+                toDateSafe(a.data()?.createdAt).getTime()
+            );
           }
-        }
 
-        publicItems.push({
-          id: snap.id,
-          type: item.type,
-          title: item.title || "Untitled Snippet",
-          content: item.content || "",
-          language: item.language,
-          url: item.url,
-          fileName,
-          fileSizeBytes,
-          mimeType: item.mimeType,
-          presignedUrl,
-          isPinned: !!item.isPinned,
-          calendarDate: item.calendarDate || null,
-          createdByDisplayName: item.createdByDisplayName || undefined,
-          createdByAvatarUrl: item.createdByAvatarUrl || undefined,
-          updatedByDisplayName: item.updatedByDisplayName || undefined,
-          updatedByAvatarUrl: item.updatedByAvatarUrl || undefined,
-          createdAt: toDateSafe(item.createdAt).toISOString(),
-          updatedAt: item.updatedAt ? toDateSafe(item.updatedAt).toISOString() : undefined,
-        });
-      }
+          for (const snap of itemDocs) {
+            const item = snap.data()!;
+            let presignedUrl: string | undefined = undefined;
+            const objectKey = item.objectKey || item.r2ObjectKey;
+            const fileName = item.originalFileName || item.fileName;
+            const fileSizeBytes =
+              typeof item.sizeBytes === "number" ? item.sizeBytes : item.fileSizeBytes;
+
+            if (
+              (item.type === "image" ||
+                item.type === "audio" ||
+                item.type === "video" ||
+                item.type === "file") &&
+              objectKey &&
+              r2Ready
+            ) {
+              const expectedPrefix = `workspaces/${workspaceId}/items/${snap.id}/`;
+              if (objectKey.startsWith(expectedPrefix)) {
+                try {
+                  presignedUrl = await createPresignedGetUrl({
+                    objectKey,
+                    expiresIn: 300,
+                    downloadFileName: fileName,
+                    contentType: item.mimeType,
+                  });
+                } catch (err) {
+                  console.error(
+                    `[SyncShelf Public Shares] Failed to presign URL for item ${snap.id}:`,
+                    err
+                  );
+                }
+              }
+            }
+
+            collected.push({
+              id: snap.id,
+              type: item.type,
+              title: item.title || "Untitled Snippet",
+              content: item.content || "",
+              language: item.language,
+              url: item.url,
+              fileName,
+              fileSizeBytes,
+              mimeType: item.mimeType,
+              presignedUrl,
+              isPinned: !!item.isPinned,
+              calendarDate: item.calendarDate || null,
+              createdByDisplayName: item.createdByDisplayName || undefined,
+              createdByAvatarUrl: item.createdByAvatarUrl || undefined,
+              updatedByDisplayName: item.updatedByDisplayName || undefined,
+              updatedByAvatarUrl: item.updatedByAvatarUrl || undefined,
+              createdAt: toDateSafe(item.createdAt).toISOString(),
+              updatedAt: item.updatedAt ? toDateSafe(item.updatedAt).toISOString() : undefined,
+            });
+          }
+          return collected;
+        }
+      );
     }
 
     // Increment view count asynchronously
@@ -405,6 +460,16 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json(
         {
           error: "Server Firebase Admin credentials are not configured on this deployment.",
+          status: "error",
+          code,
+        },
+        { status: 503, headers: SECURITY_HEADERS }
+      );
+    }
+    if (code === "FIRESTORE_QUOTA_EXCEEDED") {
+      return NextResponse.json(
+        {
+          error: "Firestore daily quota exceeded. Please try again after the quota resets or upgrade the Firebase plan.",
           status: "error",
           code,
         },

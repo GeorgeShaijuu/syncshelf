@@ -3,14 +3,31 @@
 import * as React from "react";
 import { BOARD_LANES, BoardLane } from "./board-lane";
 import { BoardLaneSkeleton } from "@/components/ui/lottie-skeleton";
-import { FocusExpandedLane } from "./focus-expanded-lane";
+import dynamic from "next/dynamic";
 import { FocusMinimisedPanel } from "./focus-minimised-panel";
 import { SelectionToolbar } from "./selection-toolbar";
 import { useBoard } from "./board-context";
-import { EditItemModal } from "@/features/clipboard/edit-item-modal";
-import { DeleteItemDialog } from "@/features/clipboard/delete-item-dialog";
-import { CanvaShareModal } from "@/features/shares/canva-share-modal";
-import { QuickCaptureModal } from "@/features/clipboard/quick-capture-modal";
+
+const FocusExpandedLane = dynamic(
+  () => import("./focus-expanded-lane").then((m) => m.FocusExpandedLane),
+  { ssr: false }
+);
+const EditItemModal = dynamic(
+  () => import("@/features/clipboard/edit-item-modal").then((m) => m.EditItemModal),
+  { ssr: false }
+);
+const DeleteItemDialog = dynamic(
+  () => import("@/features/clipboard/delete-item-dialog").then((m) => m.DeleteItemDialog),
+  { ssr: false }
+);
+const CanvaShareModal = dynamic(
+  () => import("@/features/shares/canva-share-modal").then((m) => m.CanvaShareModal),
+  { ssr: false }
+);
+const QuickCaptureModal = dynamic(
+  () => import("@/features/clipboard/quick-capture-modal").then((m) => m.QuickCaptureModal),
+  { ssr: false }
+);
 import { Workspace } from "@/features/workspaces/workspace-context";
 import { ClipboardItem, ClipboardItemType } from "@/lib/validation/item";
 import { getAuthHeaders } from "@/features/auth/auth-helpers";

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/auth-context";
 import { AuthGuard } from "@/features/auth/auth-guard";
 import { formatAuthError, getReturnUrlFromSearchParams } from "@/features/auth/auth-helpers";
+import { getKeepMeSignedInPreference } from "@/lib/auth/browser-session";
 import { OrganicBackgroundArtwork } from "@/components/ui/organic-background-artwork";
 import { ClayButton, ClayInput, ClaySurface } from "@/components/ui/clay";
 import { Layers, Loader2, ArrowRight, ShieldCheck, Sparkles } from "lucide-react";
@@ -22,6 +23,9 @@ function RegisterForm() {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [keepSignedIn, setKeepSignedIn] = React.useState<boolean>(() =>
+    getKeepMeSignedInPreference()
+  );
 
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -50,7 +54,7 @@ function RegisterForm() {
 
     setLoading(true);
     try {
-      await signUp(email.trim(), password, name.trim());
+      await signUp(email.trim(), password, name.trim(), keepSignedIn);
       router.push(targetReturnUrl);
     } catch (err) {
       setError(formatAuthError(err));
@@ -63,7 +67,7 @@ function RegisterForm() {
     setError(null);
     setGoogleLoading(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(keepSignedIn);
       router.push(targetReturnUrl);
     } catch (err) {
       setError(formatAuthError(err));
@@ -212,6 +216,21 @@ function RegisterForm() {
               required
             />
           </div>
+
+          <label className="flex items-center justify-between gap-2 pt-0.5 cursor-pointer select-none">
+            <span className="inline-flex items-center gap-2 text-xs text-[#5E574F] font-medium">
+              <input
+                type="checkbox"
+                checked={keepSignedIn}
+                onChange={(e) => setKeepSignedIn(e.target.checked)}
+                className="h-4 w-4 rounded border-[#D8CFC1] text-[#F58B35] accent-[#F58B35] cursor-pointer"
+              />
+              <span>Keep me signed in</span>
+            </span>
+            <span className="text-[10.5px] text-[#9A9187]">
+              Retains local storage
+            </span>
+          </label>
 
           <ClayButton
             type="submit"

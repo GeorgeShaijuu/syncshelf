@@ -16,10 +16,11 @@ export function WorkspaceItemsProvider({ children }: { children: React.ReactNode
   const workspaceId = activeWorkspace?.id || "";
 
   // Dedicated persistent Firestore realtime subscription scoped to active workspace
+  // Initial window bounded to 40 items; older entries lazy-load on demand via cursor pagination.
   const workspaceItems = useWorkspaceItems({
     workspaceId,
     filterType: "all",
-    pageSize: 100,
+    pageSize: 40,
   });
 
   return (
