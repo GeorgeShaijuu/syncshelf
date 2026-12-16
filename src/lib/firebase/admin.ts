@@ -1,6 +1,6 @@
 import { initializeApp, getApps, cert, type App } from "firebase-admin/app";
 import { getAuth, type Auth } from "firebase-admin/auth";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getFirestore, initializeFirestore, type Firestore } from "firebase-admin/firestore";
 import { getServerEnv, hasFirebaseAdminConfig, getClientEnv, sanitizePrivateKey } from "@/lib/env";
 
 if (typeof window !== "undefined") {
@@ -8,6 +8,7 @@ if (typeof window !== "undefined") {
 }
 
 let adminApp: App | null = null;
+let adminDb: Firestore | null = null;
 
 export function getAdminApp(): App {
   if (getApps().length > 0) {
@@ -16,38 +17,45 @@ export function getAdminApp(): App {
 
   const serverEnv = getServerEnv();
   const clientEnv = getClientEnv();
-  const projectId =
+  const projectId = (
     serverEnv.FIREBASE_ADMIN_PROJECT_ID ||
-    clientEnv.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+    clientEnv.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+    ""
+  ).trim();
 
   if (!projectId) {
     if (serverEnv.NODE_ENV === "production") {
       throw new Error(
-        "[SyncShelf] Firebase Admin initialization failed: Missing Project ID. Set FIREBASE_ADMIN_PROJECT_ID or NEXT_PUBLIC_FIREBASE_PROJECT_ID."
+        "[SyncShelf] FIREBASE_ADMIN_CONFIG_MISSING: Missing Project ID. Set FIREBASE_ADMIN_PROJECT_ID or NEXT_PUBLIC_FIREBASE_PROJECT_ID."
       );
     }
   }
 
   const resolvedProjectId = projectId || "syncshelf-dev";
+  const clientEmail = serverEnv.FIREBASE_ADMIN_CLIENT_EMAIL?.trim();
+  const privateKey = sanitizePrivateKey(serverEnv.FIREBASE_ADMIN_PRIVATE_KEY);
 
   // Case 1: Service Account Credentials provided in env
-  if (hasFirebaseAdminConfig() && serverEnv.FIREBASE_ADMIN_CLIENT_EMAIL && serverEnv.FIREBASE_ADMIN_PRIVATE_KEY) {
-    const privateKey = sanitizePrivateKey(serverEnv.FIREBASE_ADMIN_PRIVATE_KEY);
-    if (!privateKey) {
-      throw new Error("[SyncShelf] FIREBASE_ADMIN_PRIVATE_KEY could not be parsed.");
-    }
-
+  if (hasFirebaseAdminConfig() && clientEmail && privateKey) {
     adminApp = initializeApp({
       credential: cert({
         projectId: resolvedProjectId,
-        clientEmail: serverEnv.FIREBASE_ADMIN_CLIENT_EMAIL,
+        clientEmail,
         privateKey,
       }),
     });
     return adminApp;
   }
 
-  // Case 2: Application Default Credentials (ADC) from gcloud / Google environment
+  // Do NOT fall back to GCP Metadata Server (169.254.169.254) on Vercel/non-GCP serverless
+  // because metadata lookup hangs for ~10s before failing with opaque timeouts.
+  if (process.env.VERCEL || serverEnv.NODE_ENV === "production") {
+    throw new Error(
+      "[SyncShelf] FIREBASE_ADMIN_CONFIG_MISSING: Set FIREBASE_ADMIN_PROJECT_ID, FIREBASE_ADMIN_CLIENT_EMAIL, and FIREBASE_ADMIN_PRIVATE_KEY in deployment environment variables."
+    );
+  }
+
+  // Case 2: Application Default Credentials (ADC) for local gcloud / Firebase emulator dev
   try {
     adminApp = initializeApp({
       projectId: resolvedProjectId,
@@ -66,5 +74,15 @@ export function getAdminAuth(): Auth {
 }
 
 export function getAdminDb(): Firestore {
-  return getFirestore(getAdminApp());
+  if (adminDb) {
+    return adminDb;
+  }
+  const app = getAdminApp();
+  try {
+    // Use HTTP/1.1 REST transport in serverless runtimes to prevent gRPC connection stalls
+    adminDb = initializeFirestore(app, { preferRest: true });
+  } catch {
+    adminDb = getFirestore(app);
+  }
+  return adminDb;
 }

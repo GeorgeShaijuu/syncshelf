@@ -52,12 +52,16 @@ let _serverEnv: ServerEnv | null = null;
 export function sanitizePrivateKey(rawKey?: string): string | undefined {
   if (!rawKey) return undefined;
   let key = rawKey.trim();
-  // Strip surrounding quotes if present
-  if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) {
-    key = key.slice(1, -1);
+  // Strip surrounding quotes if present (possibly repeated)
+  while (
+    key.length >= 2 &&
+    ((key.startsWith('"') && key.endsWith('"')) ||
+      (key.startsWith("'") && key.endsWith("'")))
+  ) {
+    key = key.slice(1, -1).trim();
   }
-  // Convert literal `\n` character sequences to real linebreaks
-  return key.replace(/\\n/g, "\n");
+  // Convert literal `\n` or `\\n` sequences and CRLF to real newlines
+  return key.replace(/\\+n/g, "\n").replace(/\r\n/g, "\n");
 }
 
 /**

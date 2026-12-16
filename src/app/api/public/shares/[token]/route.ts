@@ -400,6 +400,17 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     );
   } catch (error) {
     console.error("[SyncShelf Public Shares] Error resolving share:", error);
+    const msg = error instanceof Error ? error.message : "";
+    if (msg.includes("FIREBASE_ADMIN_CONFIG_MISSING")) {
+      return NextResponse.json(
+        {
+          error: "Server Firebase Admin credentials are not configured on this deployment.",
+          status: "error",
+          code: "ADMIN_CONFIG_MISSING",
+        },
+        { status: 503, headers: SECURITY_HEADERS }
+      );
+    }
     return NextResponse.json(
       { error: "Internal server error resolving share", status: "error" },
       { status: 500, headers: SECURITY_HEADERS }
