@@ -24,10 +24,28 @@ const DOC_SECTIONS = [
 
 export function OpenSourceDocView({
   maxWidthClass = "max-w-5xl",
+  embedded = false,
 }: {
   maxWidthClass?: string;
+  embedded?: boolean;
 }) {
   const [copiedClone, setCopiedClone] = React.useState(false);
+  const [selectedSection, setSelectedSection] = React.useState<string>();
+  const documentPane = React.useRef<HTMLElement>(null);
+  const sectionId = (id: string) => embedded ? `embedded-doc-${id}` : id;
+
+  const handleSectionClick = (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
+    if (!embedded || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+    const pane = documentPane.current;
+    const topic = pane?.querySelector<HTMLElement>(`#${sectionId(id)}`);
+    if (!pane || !topic) return;
+
+    event.preventDefault();
+    const top = pane.scrollTop + topic.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    pane.scrollTo({ top: top - pane.clientTop - 20 });
+    setSelectedSection(id);
+  };
 
   const handleCopyClone = async () => {
     try {
@@ -41,9 +59,9 @@ export function OpenSourceDocView({
 
   return (
     <div className={`w-full ${maxWidthClass} mx-auto pb-10 animate-in fade-in-50 duration-200`}>
-      <div className="flex flex-col lg:flex-row items-start gap-8">
+      <div className={`flex flex-col lg:flex-row items-start ${embedded ? "gap-4 lg:gap-8" : "gap-8"}`}>
         {/* Left Documentation Outline Sidebar (desktop) / Jump Strip (mobile) */}
-        <aside className="w-full lg:w-52 shrink-0 lg:sticky lg:top-24 space-y-4">
+        <aside className={`w-full lg:w-52 shrink-0 space-y-4 ${embedded ? "" : "lg:sticky lg:top-24"}`}>
           <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#817A72] px-1">
             <FileText className="h-3.5 w-3.5 text-[#F58B35]" />
             <span>Documentation</span>
@@ -51,13 +69,15 @@ export function OpenSourceDocView({
 
           <nav
             aria-label="Document sections"
-            className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 no-scrollbar"
+            className={`flex lg:flex-col gap-1.5 ${embedded ? "flex-wrap" : "overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 no-scrollbar"}`}
           >
             {DOC_SECTIONS.map((sec) => (
               <a
                 key={sec.id}
-                href={`#${sec.id}`}
-                className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#736B63] hover:text-[#24211F] hover:bg-[#EFE8DC]/70 transition-colors border border-transparent hover:border-[#E5DDD0] whitespace-nowrap"
+                href={embedded ? `/open-source#${sec.id}` : `#${sec.id}`}
+                onClick={(event) => handleSectionClick(event, sec.id)}
+                aria-current={embedded && selectedSection === sec.id ? "location" : undefined}
+                className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#736B63] hover:text-[#24211F] hover:bg-[#EFE8DC]/70 transition-colors border border-transparent hover:border-[#E5DDD0] whitespace-nowrap aria-[current=location]:border-[#E5DDD0] aria-[current=location]:bg-[#EFE8DC] aria-[current=location]:text-[#24211F]"
               >
                 {sec.label}
               </a>
@@ -83,7 +103,12 @@ export function OpenSourceDocView({
         </aside>
 
         {/* Main Documentation Paper */}
-        <article className="flex-1 min-w-0 w-full rounded-2xl border border-[#E7E0D2] bg-[#FFFEFA] px-6 py-7 sm:px-10 sm:py-9 shadow-[0_6px_24px_rgba(36,33,31,0.04)] space-y-8">
+        <article
+          ref={documentPane}
+          tabIndex={embedded ? 0 : undefined}
+          aria-label={embedded ? "SyncShelf documentation" : undefined}
+          className={`min-w-0 w-full rounded-2xl border border-[#E7E0D2] bg-[#FFFEFA] px-6 py-7 sm:px-10 sm:py-9 shadow-[0_6px_24px_rgba(36,33,31,0.04)] space-y-8 ${embedded ? "lg:flex-1 h-[min(28rem,62dvh)] sm:h-[min(32rem,66dvh)] overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable]" : "flex-1"}`}
+        >
           {/* Doc Title Header */}
           <header className="pb-6 border-b border-[#EDE5D9] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1.5">
@@ -116,7 +141,7 @@ export function OpenSourceDocView({
 
           {/* 1. Why SyncShelf Exists */}
           <section
-            id="story"
+            id={sectionId("story")}
             className="scroll-mt-20 space-y-3.5 text-[14.5px] sm:text-[15px] leading-[1.78] text-[#35302C]"
           >
             <h2 className="text-lg font-bold text-[#24211F] tracking-tight">
@@ -140,7 +165,7 @@ export function OpenSourceDocView({
 
           {/* 2. Open Source & Repository */}
           <section
-            id="open-source"
+            id={sectionId("open-source")}
             className="scroll-mt-20 space-y-3.5 text-[14.5px] sm:text-[15px] leading-[1.78] text-[#35302C]"
           >
             <h2 className="text-lg font-bold text-[#24211F] tracking-tight">
@@ -190,7 +215,7 @@ export function OpenSourceDocView({
 
           {/* 3. Quick Start */}
           <section
-            id="quick-start"
+            id={sectionId("quick-start")}
             className="scroll-mt-20 space-y-3.5 text-[14.5px] sm:text-[15px] leading-[1.78] text-[#35302C]"
           >
             <h2 className="text-lg font-bold text-[#24211F] tracking-tight">
@@ -218,7 +243,7 @@ npm run dev`}</code>
 
           {/* 4. System Architecture */}
           <section
-            id="architecture"
+            id={sectionId("architecture")}
             className="scroll-mt-20 space-y-3.5 text-[14.5px] sm:text-[15px] leading-[1.78] text-[#35302C]"
           >
             <h2 className="text-lg font-bold text-[#24211F] tracking-tight">
@@ -277,7 +302,7 @@ npm run dev`}</code>
 
           {/* 5. Contributing + Resident Cat */}
           <section
-            id="contributing"
+            id={sectionId("contributing")}
             className="scroll-mt-20 flex flex-col sm:flex-row sm:items-end justify-between gap-6 text-[14.5px] sm:text-[15px] leading-[1.78] text-[#35302C]"
           >
             <div className="space-y-2.5 flex-1">

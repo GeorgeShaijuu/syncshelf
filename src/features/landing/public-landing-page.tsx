@@ -112,7 +112,7 @@ export function PublicLandingPage() {
       {/* Embedded Documentation Page Below */}
       <section
         id="docs"
-        className="relative z-10 py-14 sm:py-20 max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 border-t border-[#EDE5D9]"
+        className="relative z-10 pb-14 pt-5 sm:pb-20 sm:pt-8 max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 border-t border-[#EDE5D9]"
       >
         <div className="mb-8 sm:mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3 max-w-6xl mx-auto">
           <div className="space-y-1.5">
@@ -132,7 +132,7 @@ export function PublicLandingPage() {
           </Link>
         </div>
 
-        <OpenSourceDocView maxWidthClass="max-w-6xl" />
+        <OpenSourceDocView maxWidthClass="max-w-6xl" embedded />
       </section>
 
       {/* Footer */}
