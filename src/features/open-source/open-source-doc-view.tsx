@@ -350,7 +350,7 @@ npm run dev`}</code>
           <footer className="pt-5 border-t border-[#EDE5D9]/80 flex items-center justify-center sm:justify-between gap-2 text-[11.5px] text-[#817A72]">
             <span className="inline-flex items-center gap-1.5 font-medium">
               <Heart className="h-3 w-3 text-[#EE624E] fill-[#EE624E] shrink-0" aria-hidden="true" />
-              <span>Made with love by the last two benches of MCAB</span>
+              <span>Made with love by the last two benches of MCA-B</span>
             </span>
             <span className="hidden sm:inline text-[#AAA197] font-mono text-[11px]">
               syncshelf &bull; mit

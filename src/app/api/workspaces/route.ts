@@ -212,13 +212,17 @@ export async function GET(req: NextRequest) {
           return null;
         }
 
-        if (!memberDoc.exists || memberDoc.data()?.status !== "active") {
+        const workspaceData = workspaceDoc.data();
+        const isAuthoritativeOwner = workspaceData?.ownerUid === uid;
+
+        if (!isAuthoritativeOwner && (!memberDoc.exists || memberDoc.data()?.status !== "active")) {
           // Inactive or revoked membership, skip
           return null;
         }
 
-        const workspaceData = workspaceDoc.data();
-        const role = memberDoc.data()?.role || membershipData.role;
+        const role = isAuthoritativeOwner
+          ? "owner"
+          : memberDoc.data()?.role || membershipData.role;
 
         return {
           id: workspaceDoc.id,

@@ -202,9 +202,21 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       }
     } else {
       // Board, Calendar, or Workspace scope: Retrieve all active items in the workspace
-      const allItemsSnap = await itemsCollection.orderBy("createdAt", "desc").get();
+      let itemDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+      try {
+        const allItemsSnap = await itemsCollection.orderBy("createdAt", "desc").get();
+        itemDocs = allItemsSnap.docs;
+      } catch (orderErr) {
+        console.warn("[SyncShelf Public Shares] orderBy fallback to unordered items read:", orderErr);
+        const fallbackSnap = await itemsCollection.get();
+        itemDocs = [...fallbackSnap.docs].sort(
+          (a, b) =>
+            toDateSafe(b.data()?.createdAt).getTime() -
+            toDateSafe(a.data()?.createdAt).getTime()
+        );
+      }
 
-      for (const snap of allItemsSnap.docs) {
+      for (const snap of itemDocs) {
         const item = snap.data()!;
         let presignedUrl: string | undefined = undefined;
         const objectKey = item.objectKey || item.r2ObjectKey;

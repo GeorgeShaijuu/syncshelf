@@ -35,6 +35,31 @@ export interface SharePersonAccess {
   joined: boolean;
 }
 
+const canonicalInitLocks = new Map<
+  string,
+  Promise<{
+    id: string;
+    ref: FirebaseFirestore.DocumentReference;
+    data: Record<string, any>;
+    token?: string;
+  }>
+>();
+
+async function ensurePublicSharePointer(
+  adminDb: FirebaseFirestore.Firestore,
+  shareId: string,
+  workspaceId: string
+): Promise<void> {
+  try {
+    await adminDb
+      .collection("publicSharePointers")
+      .doc(shareId)
+      .set({ shareId, workspaceId }, { merge: true });
+  } catch (err) {
+    console.warn("[SyncShelf Share API] Failed ensuring publicSharePointer:", err);
+  }
+}
+
 async function createCanonicalShareDoc(
   adminDb: FirebaseFirestore.Firestore,
   workspaceId: string,
@@ -365,7 +390,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     }
 
     const adminDb = getAdminDb();
-    const role = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
+    const wsRef = adminDb.collection("workspaces").doc(workspaceId);
+    const [wsDoc, memberRole] = await Promise.all([
+      wsRef.get(),
+      getWorkspaceMemberRole(adminDb, workspaceId, user.uid),
+    ]);
+
+    const wsData = wsDoc.exists ? wsDoc.data()! : null;
+    const role = wsData?.ownerUid === user.uid ? "owner" : memberRole;
 
     if (!canViewWorkspace(role) || !role) {
       return NextResponse.json(
@@ -374,31 +406,50 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const wsDoc = await adminDb.collection("workspaces").doc(workspaceId).get();
-    if (!wsDoc.exists) {
+    if (!wsDoc.exists || !wsData) {
       return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
     }
-    const wsData = wsDoc.data()!;
 
     let shareDoc = await findActiveCanonicalShare(adminDb, workspaceId);
     let overrideToken: string | undefined = undefined;
 
     if (role === "owner") {
-      // Auto-initialize canonical share on first open if none exists
+      // Auto-initialize canonical share on first open if none exists (locked per workspace to prevent duplicates)
       if (!shareDoc) {
-        const created = await createCanonicalShareDoc(adminDb, workspaceId, user.uid);
-        shareDoc = {
-          id: created.shareId,
-          ref: adminDb
-            .collection("workspaces")
-            .doc(workspaceId)
-            .collection("shares")
-            .doc(created.shareId),
-          data: created.data,
-        };
-        overrideToken = created.token;
-      } else if (!decryptShareToken(shareDoc.data.encryptedToken)) {
-        // Migrate legacy canonical share without recoverable encryptedToken so link is always viewable
+        let inflight = canonicalInitLocks.get(workspaceId);
+        if (!inflight) {
+          inflight = (async () => {
+            const recheck = await findActiveCanonicalShare(adminDb, workspaceId);
+            if (recheck) {
+              return { id: recheck.id, ref: recheck.ref, data: recheck.data };
+            }
+            const created = await createCanonicalShareDoc(adminDb, workspaceId, user.uid);
+            return {
+              id: created.shareId,
+              ref: adminDb
+                .collection("workspaces")
+                .doc(workspaceId)
+                .collection("shares")
+                .doc(created.shareId),
+              data: created.data,
+              token: created.token,
+            };
+          })();
+          canonicalInitLocks.set(workspaceId, inflight);
+        }
+
+        try {
+          const resolved = await inflight;
+          shareDoc = { id: resolved.id, ref: resolved.ref, data: resolved.data };
+          overrideToken = resolved.token;
+        } finally {
+          if (canonicalInitLocks.get(workspaceId) === inflight) {
+            canonicalInitLocks.delete(workspaceId);
+          }
+        }
+      } else if (!shareDoc.data.encryptedToken) {
+        // Legacy share created before recoverable encryptedToken existed:
+        // Create a recoverable canonical share WITHOUT revoking the legacy link so previously sent URLs keep working.
         const { shareId: newId, token: newToken, data: newData } = await createCanonicalShareDoc(
           adminDb,
           workspaceId,
@@ -416,13 +467,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
               : [],
           }
         );
-        // Revoke old unrecoverable token
-        await shareDoc.ref.update({
-          status: "revoked",
-          revokedAt: FieldValue.serverTimestamp(),
-          revokedBy: user.uid,
-        });
-        await invalidateCache(`share_ptr:${shareDoc.id}`);
 
         shareDoc = {
           id: newId,
@@ -431,6 +475,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         };
         overrideToken = newToken;
       }
+    }
+
+    if (shareDoc) {
+      await ensurePublicSharePointer(adminDb, shareDoc.id, workspaceId);
     }
 
     const currentUserInfo = {
@@ -484,7 +532,14 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     }
 
     const adminDb = getAdminDb();
-    const role = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
+    const wsRef = adminDb.collection("workspaces").doc(workspaceId);
+    const [wsDoc, memberRole] = await Promise.all([
+      wsRef.get(),
+      getWorkspaceMemberRole(adminDb, workspaceId, user.uid),
+    ]);
+
+    const wsData = wsDoc.exists ? wsDoc.data()! : null;
+    const role = wsData?.ownerUid === user.uid ? "owner" : memberRole;
 
     if (role !== "owner") {
       return NextResponse.json(
@@ -493,12 +548,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const wsRef = adminDb.collection("workspaces").doc(workspaceId);
-    const wsDoc = await wsRef.get();
-    if (!wsDoc.exists) {
+    if (!wsDoc.exists || !wsData) {
       return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
     }
-    const wsData = wsDoc.data()!;
 
     const body = await req.json().catch(() => ({}));
     const parseResult = updateCanonicalShareSchema.safeParse(body);
@@ -759,6 +811,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     }
 
     await shareDoc.ref.update(updates);
+    await ensurePublicSharePointer(adminDb, shareDoc.id, workspaceId);
     const effectiveAccessMode =
       updates.accessMode ?? shareDoc.data.accessMode ?? "specific_people";
     const effectiveHasSharedPeople =
@@ -908,7 +961,14 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
 
     const adminDb = getAdminDb();
-    const role = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
+    const wsRef = adminDb.collection("workspaces").doc(workspaceId);
+    const [wsDoc, memberRole] = await Promise.all([
+      wsRef.get(),
+      getWorkspaceMemberRole(adminDb, workspaceId, user.uid),
+    ]);
+
+    const wsData = wsDoc.exists ? wsDoc.data()! : null;
+    const role = wsData?.ownerUid === user.uid ? "owner" : memberRole;
 
     if (role !== "owner") {
       return NextResponse.json(
@@ -917,12 +977,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const wsRef = adminDb.collection("workspaces").doc(workspaceId);
-    const wsDoc = await wsRef.get();
-    if (!wsDoc.exists) {
+    if (!wsDoc.exists || !wsData) {
       return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
     }
-    const wsData = wsDoc.data()!;
 
     const body = await req.json().catch(() => ({}));
     const clearPeople = Boolean(body?.clearPeople);
@@ -1069,7 +1126,10 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     }
 
     const adminDb = getAdminDb();
-    const role = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
+    const wsDoc = await adminDb.collection("workspaces").doc(workspaceId).get();
+    const memberRole = await getWorkspaceMemberRole(adminDb, workspaceId, user.uid);
+    const role =
+      wsDoc.exists && wsDoc.data()?.ownerUid === user.uid ? "owner" : memberRole;
 
     if (role !== "owner") {
       return NextResponse.json(

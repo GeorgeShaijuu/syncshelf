@@ -242,10 +242,19 @@ export interface StoredItemDocument {
  */
 export function toDateSafe(val: any): Date {
   if (!val) return new Date();
-  if (typeof val.toDate === "function") return val.toDate();
-  if (typeof val?._seconds === "number") return new Date(val._seconds * 1000);
-  if (typeof val?.seconds === "number") return new Date(val.seconds * 1000);
-  if (val instanceof Date) return val;
-  if (typeof val === "string" || typeof val === "number") return new Date(val);
-  return new Date();
+  let resolved: Date;
+  if (typeof val.toDate === "function") {
+    resolved = val.toDate();
+  } else if (typeof val?._seconds === "number") {
+    resolved = new Date(val._seconds * 1000);
+  } else if (typeof val?.seconds === "number") {
+    resolved = new Date(val.seconds * 1000);
+  } else if (val instanceof Date) {
+    resolved = val;
+  } else if (typeof val === "string" || typeof val === "number") {
+    resolved = new Date(val);
+  } else {
+    return new Date();
+  }
+  return Number.isNaN(resolved.getTime()) ? new Date() : resolved;
 }

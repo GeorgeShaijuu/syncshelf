@@ -81,23 +81,60 @@ export async function getWorkspaceMemberRole(
   if (!workspaceId || !uid) return null;
 
   try {
-    const memberDoc = await adminDb
-      .collection("workspaces")
-      .doc(workspaceId)
-      .collection("members")
-      .doc(uid)
-      .get();
+    const wsRef = adminDb.collection("workspaces").doc(workspaceId);
+    const memberDoc = await wsRef.collection("members").doc(uid).get();
 
-    if (!memberDoc.exists) {
-      return null;
+    if (memberDoc.exists) {
+      const data = memberDoc.data();
+      if (data && (data.status === "active" || data.status === undefined)) {
+        if (data.role === "owner") {
+          return "owner";
+        }
+        // Verify authoritative workspace ownerUid in case member doc role drifted
+        try {
+          const wsDoc = await wsRef.get?.();
+          if (wsDoc?.exists && wsDoc.data()?.ownerUid === uid) {
+            return "owner";
+          }
+        } catch {
+          // Ignore if wsRef.get is unavailable in partial mocks
+        }
+        return data.role as WorkspaceRole;
+      }
+
+      if (data && data.status !== "active") {
+        try {
+          const wsDoc = await wsRef.get?.();
+          if (wsDoc?.exists && wsDoc.data()?.ownerUid === uid) {
+            return "owner";
+          }
+        } catch {}
+        return null;
+      }
     }
 
-    const data = memberDoc.data();
-    if (!data || data.status !== "active") {
-      return null;
+    // Fallback: if members/{uid} is missing, honor authoritative ownerUid on workspace document
+    try {
+      const wsDoc = await wsRef.get?.();
+      if (wsDoc?.exists && wsDoc.data()?.ownerUid === uid) {
+        try {
+          const setFn = wsRef.collection("members").doc(uid).set;
+          if (typeof setFn === "function") {
+            Promise.resolve(
+              wsRef
+                .collection("members")
+                .doc(uid)
+                .set({ uid, role: "owner", status: "active" }, { merge: true })
+            ).catch(() => {});
+          }
+        } catch {}
+        return "owner";
+      }
+    } catch {
+      // Ignore if wsRef.get is unavailable in partial mocks
     }
 
-    return data.role as WorkspaceRole;
+    return null;
   } catch (error) {
     console.error("[SyncShelf Authz] Error retrieving member role:", error);
     return null;

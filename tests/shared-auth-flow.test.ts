@@ -314,14 +314,26 @@ describe("CRITICAL VERIFICATION — Shared Workspace Auth, Onboarding & Recent S
       const collaboratorsMap = new Map<string, any>();
       const { mockAdminDb, itemsMap } = setupMockDb({ shareDoc, collaborators: collaboratorsMap });
 
-      // 1. Anonymous visitor opens link -> sees Viewer mode
+      // 1. Anonymous visitor opens link with allowPublicEditing=true -> immediately gets Editor without signing in
       vi.spyOn(tokenModule, "verifyAuthToken").mockResolvedValue(null);
       const reqAnon = new NextRequest(`https://syncshelf.tech/api/public/shares/${token}`);
       const resAnon = await resolvePublicShare(reqAnon, { params: Promise.resolve({ token }) });
       expect(resAnon.status).toBe(200);
       const jsonAnon = await resAnon.json();
-      expect(jsonAnon.share.effectivePermission).toBe("viewer");
+      expect(jsonAnon.share.effectivePermission).toBe("editor");
       expect(jsonAnon.share.allowPublicEditing).toBe(true);
+
+      // 1b. Anonymous visitor can create an item directly without signing in
+      const reqAnonPost = new NextRequest(`https://syncshelf.tech/api/public/shares/${token}/items`, {
+        method: "POST",
+        body: JSON.stringify({
+          type: "text",
+          title: "Guest Note",
+          content: "Created anonymously on Anyone-can-edit link",
+        }),
+      });
+      const resAnonPost = await createSharedItem(reqAnonPost, { params: Promise.resolve({ token }) });
+      expect(resAnonPost.status).toBe(201);
 
       // 2. Authentication continuation check: visitor clicks Sign in
       const searchParams = new URLSearchParams(`returnTo=/s/${token}`);

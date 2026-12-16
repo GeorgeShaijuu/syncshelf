@@ -150,11 +150,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
           for (const [wsId, mData] of membershipMap.entries()) {
             const existing = prevMap.get(wsId);
-            const role = (mData.role || existing?.role || "viewer") as "owner" | "editor" | "viewer";
+            const resolvedOwnerUid = mData.ownerUid || existing?.ownerUid || wsId;
+            const role = (
+              resolvedOwnerUid === user.uid
+                ? "owner"
+                : mData.role || existing?.role || "viewer"
+            ) as "owner" | "editor" | "viewer";
             nextList.push({
               id: wsId,
               name: mData.workspaceName || existing?.name || "Workspace",
-              ownerUid: mData.ownerUid || existing?.ownerUid || wsId,
+              ownerUid: resolvedOwnerUid,
               ownerDisplayName: existing?.ownerDisplayName,
               role,
               memberCount: existing?.memberCount ?? 1,
@@ -204,9 +209,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         if (!snap.exists()) return;
         const data = snap.data();
+        const isAuthoritativeOwner = data.ownerUid === user.uid;
         applyPatch({
           name: data.name || "Workspace",
           ownerUid: data.ownerUid || activeWorkspaceId,
+          ...(isAuthoritativeOwner ? { role: "owner", isOwner: true } : {}),
           ...(data.ownerDisplayName ? { ownerDisplayName: data.ownerDisplayName } : {}),
           memberCount: typeof data.memberCount === "number" ? data.memberCount : 1,
           hasActiveShare: Boolean(data.hasActiveShare),

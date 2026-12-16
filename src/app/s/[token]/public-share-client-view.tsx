@@ -195,6 +195,8 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
             setErrorStatus("forbidden");
           } else if (res.status === 410) {
             setErrorStatus(errData.status === "expired" ? "expired" : "revoked");
+          } else if (res.status >= 500) {
+            setErrorStatus("error");
           } else {
             setErrorStatus("not_found");
           }
@@ -1134,6 +1136,8 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
                     ? "Share Link Revoked"
                     : errorStatus === "expired"
                     ? "Share Link Expired"
+                    : errorStatus === "error"
+                    ? "Unable to Load Share"
                     : "Share Link Not Found"}
                 </h2>
                 <p className="text-xs text-[#736B63] leading-relaxed">
@@ -1154,6 +1158,24 @@ export function PublicShareClientView({ token }: PublicShareClientViewProps) {
                       <span>Sign In to Continue</span>
                     </Button>
                   </Link>
+                ) : errorStatus === "error" ? (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="bg-[#F58B35] text-white hover:bg-[#E07928] text-xs h-9 px-4 rounded-xl font-semibold"
+                    >
+                      Try Again
+                    </Button>
+                    <Link href="/spaces">
+                      <Button
+                        variant="outline"
+                        className="text-xs h-9 px-4 rounded-xl border-[#EDE5D9]"
+                      >
+                        Return to Spaces
+                      </Button>
+                    </Link>
+                  </div>
                 ) : (
                   <Link href="/spaces">
                     <Button

@@ -130,6 +130,26 @@ function getShareEncryptionKey(): Buffer {
     .digest();
 }
 
+function getCandidateShareDecryptionKeys(): Buffer[] {
+  const keys: Buffer[] = [];
+  keys.push(getShareEncryptionKey());
+
+  const rawPrivateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY;
+  if (!process.env.SHARE_TOKEN_ENCRYPTION_KEY && rawPrivateKey) {
+    const trimmed = rawPrivateKey.trim().replace(/^['"]|['"]$/g, "").replace(/\\n/g, "\n");
+    if (trimmed !== rawPrivateKey) {
+      keys.push(
+        crypto
+          .createHash("sha256")
+          .update(`syncshelf-share-enc-v1:${trimmed}`)
+          .digest()
+      );
+    }
+  }
+
+  return keys;
+}
+
 const ENC_PREFIX = "enc_v1:";
 
 /**
@@ -153,24 +173,28 @@ export function decryptShareToken(ciphertext?: string | null): string | null {
   if (!ciphertext || typeof ciphertext !== "string" || !ciphertext.startsWith(ENC_PREFIX)) {
     return null;
   }
-  try {
-    const remainder = ciphertext.slice(ENC_PREFIX.length);
-    const parts = remainder.split(":");
-    if (parts.length !== 3) return null;
-    const [ivHex, authTagHex, dataHex] = parts;
-    const key = getShareEncryptionKey();
-    const decipher = crypto.createDecipheriv(
-      "aes-256-gcm",
-      key,
-      Buffer.from(ivHex, "hex")
-    );
-    decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(dataHex, "hex")),
-      decipher.final(),
-    ]);
-    return decrypted.toString("utf8");
-  } catch {
-    return null;
+  const remainder = ciphertext.slice(ENC_PREFIX.length);
+  const parts = remainder.split(":");
+  if (parts.length !== 3) return null;
+  const [ivHex, authTagHex, dataHex] = parts;
+
+  for (const key of getCandidateShareDecryptionKeys()) {
+    try {
+      const decipher = crypto.createDecipheriv(
+        "aes-256-gcm",
+        key,
+        Buffer.from(ivHex, "hex")
+      );
+      decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
+      const decrypted = Buffer.concat([
+        decipher.update(Buffer.from(dataHex, "hex")),
+        decipher.final(),
+      ]);
+      return decrypted.toString("utf8");
+    } catch {
+      // Try next candidate key if env newline formatting differed
+    }
   }
+
+  return null;
 }

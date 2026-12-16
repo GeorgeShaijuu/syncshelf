@@ -5,6 +5,7 @@ import {
   PATCH as patchCanonicalShare,
   POST as resetCanonicalShare,
 } from "@/app/api/workspaces/[workspaceId]/share/route";
+import { GET as resolvePublicShare } from "@/app/api/public/shares/[token]/route";
 import { verifyShareAccess } from "@/lib/shares/share-auth";
 import {
   encryptShareToken,
@@ -499,5 +500,135 @@ describe("Canva-Style Unified Share System", () => {
     if (accessCheck.authorized) {
       expect(accessCheck.effectivePermission).toBe("editor");
     }
+  });
+
+  it("keeps the exact same canonical URL and self-heals missing pointer across PATCH edits", async () => {
+    const mockDb = createInMemoryFirestore();
+    await mockDb.collection("workspaces").doc("ws_george").set({
+      name: "Shared Lab",
+      ownerUid: ownerUser.uid,
+    });
+
+    vi.spyOn(adminModule, "getAdminDb").mockReturnValue(mockDb as any);
+    vi.spyOn(adminModule, "getAdminAuth").mockReturnValue({
+      getUserByEmail: vi.fn().mockRejectedValue(new Error("not found")),
+    } as any);
+    vi.spyOn(tokenModule, "verifyAuthToken").mockResolvedValue(ownerUser);
+    vi.spyOn(permModule, "getWorkspaceMemberRole").mockImplementation(async (_db, _ws, uid) =>
+      uid === ownerUser.uid ? "owner" : null
+    );
+
+    // Concurrent GETs initialize a single canonical share link (never duplicate URLs)
+    const [resA, resB] = await Promise.all([
+      getCanonicalShare(
+        new NextRequest("https://www.syncshelf.tech/api/workspaces/ws_george/share", {
+          headers: { authorization: "Bearer owner" },
+        }),
+        { params: Promise.resolve({ workspaceId: "ws_george" }) }
+      ),
+      getCanonicalShare(
+        new NextRequest("https://www.syncshelf.tech/api/workspaces/ws_george/share", {
+          headers: { authorization: "Bearer owner" },
+        }),
+        { params: Promise.resolve({ workspaceId: "ws_george" }) }
+      ),
+    ]);
+    const jsonA = await resA.json();
+    const jsonB = await resB.json();
+    expect(jsonA.share.id).toBe(jsonB.share.id);
+    expect(jsonA.share.url).toBe(jsonB.share.url);
+
+    // Simulate missing publicSharePointers document before editing & sending
+    mockDb.store.delete(`publicSharePointers/${jsonA.share.id}`);
+
+    const patchRes = await patchCanonicalShare(
+      new NextRequest("https://www.syncshelf.tech/api/workspaces/ws_george/share", {
+        method: "PATCH",
+        headers: { authorization: "Bearer owner" },
+        body: JSON.stringify({
+          accessMode: "public",
+          allowPublicEditing: true,
+          addRecipient: { email: "friend@team.com", permission: "editor" },
+        }),
+      }),
+      { params: Promise.resolve({ workspaceId: "ws_george" }) }
+    );
+    expect(patchRes.status).toBe(200);
+    const patchJson = await patchRes.json();
+
+    // URL stays completely identical, pointer is self-healed
+    expect(patchJson.share.id).toBe(jsonA.share.id);
+    expect(patchJson.share.url).toBe(jsonA.share.url);
+    expect(mockDb.store.has(`publicSharePointers/${jsonA.share.id}`)).toBe(true);
+
+    // Resolving the public share link returns 200 (never 500)
+    const canonicalToken = jsonA.share.url.split("/s/")[1];
+    const resolveRes = await resolvePublicShare(
+      new NextRequest(`https://www.syncshelf.tech/api/public/shares/${canonicalToken}`),
+      { params: Promise.resolve({ token: canonicalToken }) }
+    );
+    expect(resolveRes.status).toBe(200);
+  });
+
+  it("never throws 500 when collectionGroup fallback lacks a Firestore index", async () => {
+    const mockDb: any = createInMemoryFirestore();
+    mockDb.collectionGroup = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      get: vi.fn().mockRejectedValue(
+        new Error("9 FAILED_PRECONDITION: The query requires a COLLECTION_GROUP_ASC index")
+      ),
+    });
+
+    vi.spyOn(adminModule, "getAdminDb").mockReturnValue(mockDb);
+
+    const { token } = generateShareToken();
+    const res = await resolvePublicShare(
+      new NextRequest(`https://www.syncshelf.tech/api/public/shares/${token}`),
+      { params: Promise.resolve({ token }) }
+    );
+    expect(res.status).toBe(404);
+    const json = await res.json();
+    expect(json.status).toBe("not_found");
+  });
+
+  it("recognizes authoritative workspace ownerUid on PATCH even if members doc is missing or drifted", async () => {
+    const mockDb = createInMemoryFirestore();
+    await mockDb.collection("workspaces").doc("ws_george").set({
+      name: "George's Space",
+      ownerUid: ownerUser.uid,
+    });
+    // Simulate drifted or missing member status on members/{ownerUid}
+    await mockDb
+      .collection("workspaces")
+      .doc("ws_george")
+      .collection("members")
+      .doc(ownerUser.uid)
+      .set({
+        uid: ownerUser.uid,
+        role: "editor",
+        status: "active",
+      });
+
+    vi.spyOn(adminModule, "getAdminDb").mockReturnValue(mockDb as any);
+    vi.spyOn(tokenModule, "verifyAuthToken").mockResolvedValue(ownerUser);
+
+    const patchRes = await patchCanonicalShare(
+      new NextRequest("https://www.syncshelf.tech/api/workspaces/ws_george/share", {
+        method: "PATCH",
+        headers: { authorization: "Bearer owner" },
+        body: JSON.stringify({
+          accessMode: "public",
+          allowPublicEditing: true,
+        }),
+      }),
+      { params: Promise.resolve({ workspaceId: "ws_george" }) }
+    );
+
+    expect(patchRes.status).toBe(200);
+    const json = await patchRes.json();
+    expect(json.share.accessMode).toBe("public");
+    expect(json.share.allowPublicEditing).toBe(true);
+    expect(json.workspace.myRole).toBe("owner");
   });
 });

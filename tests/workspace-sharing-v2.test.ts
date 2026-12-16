@@ -391,11 +391,11 @@ describe("Workspace Sharing 2.0 — Live Collaborative Board & Calendar Sharing"
         expect(resultAuth.effectivePermission).toBe("editor");
       }
 
-      // Anonymous visitor still receives viewer
+      // Anonymous visitor also receives editor when allowPublicEditing=true (no sign-in needed)
       const resultAnon = await verifyShareAccess({ token });
       expect(resultAnon.authorized).toBe(true);
       if (resultAnon.authorized) {
-        expect(resultAnon.effectivePermission).toBe("viewer");
+        expect(resultAnon.effectivePermission).toBe("editor");
       }
     });
 

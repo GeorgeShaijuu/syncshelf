@@ -7,7 +7,6 @@ import {
   Check,
   Lock,
   Globe,
-  RefreshCw,
   Loader2,
   AlertTriangle,
   ChevronDown,
@@ -71,16 +70,17 @@ export function CanvaShareModal({
   workspace,
   onClose,
 }: CanvaShareModalProps) {
-  const isOwner = workspace.role === "owner" || workspace.isOwner;
   const { updateWorkspaceInState } = useWorkspace();
   const shareCacheKey = `ws_share_${workspace.id}`;
 
   const [data, setData] = React.useState<CanvaShareState | null>(() =>
     getClientCachedData<CanvaShareState>(shareCacheKey, 5 * 60 * 1000)
   );
+  const isOwner = data?.workspace?.myRole
+    ? data.workspace.myRole === "owner"
+    : workspace.role === "owner" || workspace.isOwner;
   const [loading, setLoading] = React.useState(() => !data);
   const [saving, setSaving] = React.useState(false);
-  const [resetting, setResetting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
 
@@ -94,6 +94,7 @@ export function CanvaShareModal({
 
   const dataRef = React.useRef(data);
   dataRef.current = data;
+  const mutationEpochRef = React.useRef(0);
 
   const commitShareData = React.useCallback(
     (next: CanvaShareState) => {
@@ -110,6 +111,7 @@ export function CanvaShareModal({
   );
 
   const loadShareState = React.useCallback(async () => {
+    const startEpoch = mutationEpochRef.current;
     const cached = getClientCachedData<CanvaShareState>(shareCacheKey, 5 * 60 * 1000);
     if (cached) {
       setData(cached);
@@ -127,7 +129,10 @@ export function CanvaShareModal({
       if (!res.ok) {
         throw new Error(json.error || "Failed to load share settings");
       }
-      commitShareData(json);
+      // Do not clobber optimistic/completed mutations triggered while initial GET was in flight
+      if (mutationEpochRef.current === startEpoch) {
+        commitShareData(json);
+      }
     } catch (err: any) {
       if (!dataRef.current) {
         setError(err.message || "Unable to load share settings.");
@@ -171,6 +176,7 @@ export function CanvaShareModal({
     noticeMessage?: string,
     optimisticUpdater?: (prev: CanvaShareState) => CanvaShareState
   ) => {
+    mutationEpochRef.current += 1;
     const previousData = dataRef.current;
     setError(null);
 
@@ -371,48 +377,41 @@ export function CanvaShareModal({
     }
   };
 
-  const handleResetLink = async () => {
-    if (
-      !window.confirm(
-        "Reset this share link? The previous link will stop working immediately, and a new link will be generated while keeping your people list."
-      )
-    ) {
-      return;
-    }
-
-    setResetting(true);
-    setError(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`/api/workspaces/${workspace.id}/share`, {
-        method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ action: "regenerate" }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to reset link");
-      }
-      commitShareData(json);
-      showNotice("New link generated. Previous link deactivated.");
-    } catch (err: any) {
-      setError(err.message || "Failed to reset link");
-    } finally {
-      setResetting(false);
-    }
-  };
-
   const handleCopyLink = () => {
     const url = data?.share?.url;
     if (!url) return;
+
+    const markCopied = () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    };
+
     if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(url).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+      navigator.clipboard.writeText(url).then(markCopied).catch(() => {
+        try {
+          const el = document.createElement("textarea");
+          el.value = url;
+          el.style.position = "fixed";
+          el.style.opacity = "0";
+          document.body.appendChild(el);
+          el.select();
+          document.execCommand("copy");
+          document.body.removeChild(el);
+          markCopied();
+        } catch {}
       });
+    } else {
+      try {
+        const el = document.createElement("textarea");
+        el.value = url;
+        el.style.position = "fixed";
+        el.style.opacity = "0";
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+        markCopied();
+      } catch {}
     }
   };
 
@@ -698,7 +697,7 @@ export function CanvaShareModal({
                                 patchShare(
                                   { allowPublicEditing: nextPublicEdit },
                                   nextPublicEdit
-                                    ? "Anyone with the link can sign in to edit"
+                                    ? "Anyone with the link can view and edit (no sign-in needed)"
                                     : "Public visitors set to Can view",
                                   (prev) => ({
                                     ...prev,
@@ -734,8 +733,8 @@ export function CanvaShareModal({
                     {!isPublic
                       ? "Only people added above can open this link."
                       : allowPublicEdit
-                      ? "Anyone with this link can view, or sign in to edit."
-                      : "Anyone with this link can view (added editors can edit)."}
+                      ? "Anyone with this link can view & edit without signing in."
+                      : "Anyone with this link can view without signing in (added editors can edit)."}
                   </p>
                 </div>
               </div>
@@ -743,49 +742,33 @@ export function CanvaShareModal({
           </div>
         )}
 
-        {/* Footer Action Bar: Copy link button (no raw link shown) + optional Reset */}
+        {/* Footer Action Bar: Copy link button (permanent canonical workspace link, never rotated) */}
         {!loading && share && (
           <div className="px-6 py-4 border-t border-[#EDE5D9]/80 bg-[#FAF7F0]/60 shrink-0">
             {share.url ? (
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleCopyLink}
-                  className={cn(
-                    "flex-1 h-11 px-5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]",
-                    copied
-                      ? "bg-emerald-600 text-white shadow-[0_4px_12px_rgba(16,185,129,0.28)]"
-                      : "clay-btn-primary"
-                  )}
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-4 w-4 stroke-[2.5]" />
-                      <span>Copied link</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4 stroke-[2.2]" />
-                      <span>Copy link</span>
-                    </>
-                  )}
-                </button>
-
-                {isOwner && (
-                  <button
-                    type="button"
-                    onClick={handleResetLink}
-                    disabled={resetting || saving}
-                    title="Reset link (invalidate old link and generate a new one)"
-                    aria-label="Reset share link"
-                    className="h-11 w-11 rounded-xl border border-[#E4DBCE] bg-white hover:bg-[#F5EFE5] text-[#736B63] hover:text-[#EE624E] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-                  >
-                    <RefreshCw
-                      className={cn("h-4 w-4", resetting && "animate-spin")}
-                    />
-                  </button>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                disabled={saving}
+                className={cn(
+                  "w-full h-11 px-5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]",
+                  copied
+                    ? "bg-emerald-600 text-white shadow-[0_4px_12px_rgba(16,185,129,0.28)]"
+                    : "clay-btn-primary"
                 )}
-              </div>
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-4 w-4 stroke-[2.5]" />
+                    <span>Copied link</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4 stroke-[2.2]" />
+                    <span>Copy link</span>
+                  </>
+                )}
+              </button>
             ) : (
               <p className="text-xs text-[#817A72] italic text-center py-1">
                 Only workspace owners and editors can copy this restricted link.

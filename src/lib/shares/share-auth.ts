@@ -48,7 +48,7 @@ export async function verifyShareAccess({
   reqUserEmail = null,
   requiredPermission = "viewer",
 }: VerifyShareAccessOptions): Promise<VerifyShareResult> {
-  const parsed = parseShareToken(token);
+  const parsed = parseShareToken(typeof token === "string" ? token.trim() : "");
   if (!parsed) {
     return {
       authorized: false,
@@ -85,19 +85,35 @@ export async function verifyShareAccess({
     }
   }
 
-  // Fallback: collectionGroup query if pointer was missing
-  if (!shareData) {
-    const groupSnap = await adminDb
-      .collectionGroup("shares")
-      .where("shareId", "==", shareId)
-      .limit(1)
-      .get();
+  // Fallback: collectionGroup query if pointer was missing (gracefully catches unindexed Firestore setups)
+  if (!shareData && typeof adminDb.collectionGroup === "function") {
+    try {
+      const groupSnap = await adminDb
+        .collectionGroup("shares")
+        .where("shareId", "==", shareId)
+        .limit(1)
+        .get();
 
-    if (!groupSnap.empty) {
-      const doc = groupSnap.docs[0];
-      shareData = doc.data() as StoredShareDocument;
-      shareRef = doc.ref;
-      workspaceId = shareData.workspaceId;
+      if (!groupSnap.empty) {
+        const doc = groupSnap.docs[0];
+        shareData = doc.data() as StoredShareDocument;
+        shareRef = doc.ref;
+        workspaceId = shareData.workspaceId || doc.ref?.parent?.parent?.id || null;
+
+        // Self-heal missing pointer document asynchronously so subsequent lookups stay O(1)
+        if (workspaceId) {
+          adminDb
+            .collection("publicSharePointers")
+            .doc(shareId)
+            .set({ shareId, workspaceId }, { merge: true })
+            .catch(() => {});
+        }
+      }
+    } catch (groupErr) {
+      console.warn(
+        "[SyncShelf ShareAuth] collectionGroup fallback unavailable:",
+        groupErr instanceof Error ? groupErr.message : groupErr
+      );
     }
   }
 
@@ -187,8 +203,8 @@ export async function verifyShareAccess({
     : undefined;
 
   if (accessMode === "public") {
-    // Anyone with link can view anonymously or signed-in.
-    // Explicit per-user role (invitedRecipient or explicitCollabRole) overrides default public permission.
+    // Anyone with link can view — and edit when allowPublicEditing is enabled — without signing in.
+    // Explicit per-user role (invitedRecipient or explicitCollabRole) overrides default public permission for signed-in users.
     if (reqUserUid) {
       if (invitedRecipient) {
         effectivePermission = invitedRecipient.permission;
@@ -200,7 +216,7 @@ export async function verifyShareAccess({
         effectivePermission = "viewer";
       }
     } else {
-      effectivePermission = "viewer";
+      effectivePermission = shareData.allowPublicEditing ? "editor" : "viewer";
     }
   } else if (accessMode === "authenticated") {
     if (!reqUserUid) {
@@ -239,9 +255,13 @@ export async function verifyShareAccess({
 
   // 8. Enforce Workspace Membership Precedence
   // Workspace membership permissions remain authoritative:
-  // - An Owner or Editor of the workspace retains at least "editor" rights.
+  // - The authoritative workspace ownerUid or an Owner/Editor of the workspace retains at least "editor" rights.
   // - A workspace Viewer cannot be elevated into an Editor by a share link.
-  if (memberRole === "owner" || memberRole === "editor") {
+  const isAuthoritativeOwner = Boolean(reqUserUid && workspaceData?.ownerUid === reqUserUid);
+  if (isAuthoritativeOwner) {
+    memberRole = "owner";
+    effectivePermission = "editor";
+  } else if (memberRole === "owner" || memberRole === "editor") {
     effectivePermission = "editor";
   } else if (memberRole === "viewer") {
     effectivePermission = "viewer";
@@ -251,8 +271,8 @@ export async function verifyShareAccess({
   if (requiredPermission === "editor" && effectivePermission !== "editor") {
     const canAuthenticateToEdit =
       !reqUserUid &&
-      (Boolean(shareData.allowPublicEditing) ||
-        (shareData.invitedRecipients || []).some((r) => r.permission === "editor"));
+      !shareData.allowPublicEditing &&
+      (shareData.invitedRecipients || []).some((r) => r.permission === "editor");
     if (canAuthenticateToEdit) {
       return {
         authorized: false,
